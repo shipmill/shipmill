@@ -88,7 +88,6 @@ def test_s009_56_the_items_of_a_check_an_upgrade_and_an_agents_record_are_refs()
     )
     (flagged,) = report(facts(agent_as_person=people)).machinery.notices
     assert (flagged.kind, flagged.refs) == (ProblemKind.AGENT_AS_PERSON, (ItemRef(REPO, 4), ItemRef(REPO, 5)))
-    assert "AGENT_AS_PERSON" not in flagged.what
     (offer,) = report(facts(upgrades=[Offer(OTHER, 42)])).machinery.notices
     assert offer.refs == (ItemRef(REPO, 42),)
 

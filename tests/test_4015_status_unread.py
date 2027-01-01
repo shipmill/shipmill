@@ -226,7 +226,7 @@ def test_s009_55_a_record_of_the_questions_the_os_refuses_is_a_note(tmp_path: Pa
         answer = shipmill(given, "--repo", str(root), "status", "--json").answer
     finally:
         (state / DECISIONS).chmod(0o600)
-    assert "since when 1 question waits" in answer["skipped"]
+    assert "question_dates" in [gap["part"] for gap in answer["skipped"]]
     notices = [notice["what"] for notice in answer["machinery"]["notices"]]
     assert any("the gate's record of the questions wasn't read" in what for what in notices)
 

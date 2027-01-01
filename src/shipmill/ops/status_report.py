@@ -63,6 +63,7 @@ from shipmill.domain.grammar import (
 )
 from shipmill.domain.items import label as label_names
 from shipmill.domain.items import label_registry
+from shipmill.domain.items.agent_as_person import NAME as AGENT_AS_PERSON
 from shipmill.domain.items.agent_as_person import Flagged
 from shipmill.domain.items.goal_state import passed_since
 from shipmill.domain.items.holder import Holder
@@ -1222,8 +1223,9 @@ def machinery_of(facts: Facts) -> Machinery:
         notices.append(Problem(ProblemKind.QUESTIONS_LIMIT, room.text()))
     people = facts.agent_as_person
     if people is not None and people.urls:  # S-012-7
+        said = f"{AGENT_AS_PERSON}: {people.summary()}"
         about = tuple(dict.fromkeys(r.item for r in people.records if r.item is not None))
-        notices.append(Problem(ProblemKind.AGENT_AS_PERSON, people.summary(), people.fix(facts.command), about))
+        notices.append(Problem(ProblemKind.AGENT_AS_PERSON, said, people.fix(facts.command), about))
     notices += check_notices(facts)
     edits = saved_edits(facts.gate)  # D-251
     notices += [Problem(ProblemKind.SAVED_EDITS, f"edits the gate set aside: {d.value}") for d in edits]

@@ -201,6 +201,8 @@ upgrade is an offer, not a problem.
   -->`)
 - S-014-15: `shipmill status` lists each pending upgrade with its issue link or the
   `--apply` command as its fix
+  - Amended by #4016: each is a notice of its own in the JSON; the text has one line with their number and the command
+    that lists them (S-009-61)
 - S-014-16: github-pr-triage and github-ship-watch also take as an upgrade's accepting
   answer a comment on its issue by the `--bot-login` whose first line is the needs-decision
   relay (`Decision by @<login>, relayed by <agent>`, the login bare or in a code span)
