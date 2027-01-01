@@ -109,7 +109,7 @@ def tests_naming_fragments(log: Changelog, folder: str, base: str) -> list[str]:
     if not in_tree:
         return []
     tests = {p: text for p, text in log.changed_in(".", base).items() if is_test_file(p) and p not in in_tree}
-    return [line for path, text in sorted(tests.items()) for line in fragment_mentions(path, text, in_tree)]
+    return [line for path, text in sorted(tests.items()) for line in fragment_mentions(path, text, in_tree, folder)]
 
 
 def check(log: Changelog, base: str, *, allow_released_edits: bool = False) -> Guarded:

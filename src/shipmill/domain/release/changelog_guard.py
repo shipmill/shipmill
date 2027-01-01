@@ -128,13 +128,21 @@ def is_test_file(path: str) -> bool:
     return not TEST_FOLDERS.isdisjoint(folders) or TEST_NAME.match(name) is not None
 
 
-def fragment_mentions(path: str, text: str, fragments: Sequence[str]) -> list[str]:
-    """A line for each fragment path the test file's text names as a path from the repo's root (#3962); a
-    path under another folder, such as a fixture's temporary one, or a longer name, is another file"""
+def literal(text: str, value: str) -> bool:
+    """Whether the text holds value as a whole quoted string"""
+    return re.search(rf"""(["'`]){re.escape(value)}\1""", text) is not None
+
+
+def fragment_mentions(path: str, text: str, fragments: Sequence[str], folder: str) -> list[str]:
+    """A line for each fragment path the test file's text names (#3962): as a path from the repo's root, or
+    built from parts, the fragment's file name quoted where the fragments folder's name is quoted too. A
+    joined path under another folder, such as a fixture's temporary one, or a longer name, is another file"""
+    names_folder = literal(text, folder) or literal(text, folder.rsplit("/", 1)[-1])
     return [
         f"{path}: names {fragment}, a changelog fragment; {FOLDS}"
         for fragment in fragments
         if re.search(rf"(?<![\w.-])(?<![\w}}]/){re.escape(fragment)}(?![\w.-])", text)
+        or (names_folder and literal(text, fragment.rsplit("/", 1)[-1]))
     ]
 
 
