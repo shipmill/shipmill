@@ -468,6 +468,23 @@ def test_3958_a_rerun_of_the_newest_run_after_a_failure_reads_pending(tmp_path: 
     assert (proc.returncode, proc.stdout) == (0, f"PENDING main@{at(0)}\npending: {run_url(910)}\n"), proc.stderr
 
 
+@pytest.mark.parametrize("newest", ["cancelled", "skipped"])
+@pytest.mark.parametrize("newer_first", [False, True])
+def test_3958_a_newer_run_with_no_result_leaves_an_older_failure_standing(
+    tmp_path: Path, newest: str, newer_first: bool
+) -> None:
+    """Only a newer run's real result replaces an older failure: a job it cancelled or skipped never ran the
+    head's code, so the failure still reads as origin/main reads it"""
+    github = GitHubAnswers()
+    listed = [job("failure"), job(newest, run=910, job_id=911, started="2026-11-19T09:00:00Z")]
+    github.head(listed[::-1] if newer_first else listed)
+    runs_of(github, (900, ".github/workflows/ci.yml"), (910, ".github/workflows/ci.yml"))
+    github.attempt(900, 1)
+    github.attempt(910, 1)
+    proc = base_red(tmp_path, github)
+    assert (proc.returncode, proc.stdout) == (0, f"RERUN_DUE main@{at(0)}\nrerun: {run_url(900)}\n"), proc.stderr
+
+
 def test_3958_a_job_of_the_same_name_in_another_workflow_is_another_check(tmp_path: Path) -> None:
     github = GitHubAnswers()
     github.head([job("failure"), job("success", run=910, job_id=911, started="2026-11-19T09:00:00Z")])
