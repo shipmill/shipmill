@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.465.1] - 2027-01-01
+
+### Fixed
+
+- Merge gate: a pull request a session pushed a commit to owes the independent review whoever opened it, so a Dependabot or person's pull request a session changed reads UNREVIEWED until another session's review record or a trusted person's approval covers its head, and `state watch` and `items show` read it so too, so status doesn't list it to merge; the plan and outside-files checks still hold only an agent's (#3956)
+
 ## [0.465.0] - 2027-01-01
 
 ### Fixed
@@ -6807,7 +6813,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.465.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.465.1...HEAD
+[0.465.1]: https://github.com/shipmill/shipmill/compare/v0.465.0...v0.465.1
 [0.465.0]: https://github.com/shipmill/shipmill/compare/v0.464.0...v0.465.0
 [0.464.0]: https://github.com/shipmill/shipmill/compare/v0.463.0...v0.464.0
 [0.463.0]: https://github.com/shipmill/shipmill/compare/v0.462.1...v0.463.0
