@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.469.0] - 2027-01-01
+
+### Added
+
+- `shipmill status` says whether the repository is healthy, beside what to do. A step about a pull request has its `checks` and whether it `conflicts`, and a merge says since when it waits; `default_branch` has the checks of the default branch; each step and each piece of work names the goals it `serves`, and a goal's `open_work` counts the open pull requests whose plan names it; `why` says why nobody takes a piece of work; and `skipped` names what an answer from kept records left out, such as the workflow runs. Where a gate keeps its records, the default run still reads nothing more from GitHub, and the schema says that security alerts aren't covered (#3992)
+
+### Fixed
+
+- `shipmill status --section next` lists the review of a goal whose date passed since the last full read of the goals, as the whole answer does, and says so in `unread` when the direction can't be read, instead of `complete` with that work left out (#4005)
+
 ## [0.468.0] - 2027-01-01
 
 ### Changed
@@ -6840,7 +6850,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.468.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.469.0...HEAD
+[0.469.0]: https://github.com/shipmill/shipmill/compare/v0.468.0...v0.469.0
 [0.468.0]: https://github.com/shipmill/shipmill/compare/v0.467.0...v0.468.0
 [0.467.0]: https://github.com/shipmill/shipmill/compare/v0.466.0...v0.467.0
 [0.466.0]: https://github.com/shipmill/shipmill/compare/v0.465.1...v0.466.0
