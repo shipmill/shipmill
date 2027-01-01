@@ -81,7 +81,6 @@ EVERY_REASON = [
     facts(gate=gate(job=job(last_exit="2"))),
     facts(gate=gate(job=job(last_run=NOW - dt.timedelta(hours=1)))),
     facts(gate=gate(job=job(last="shipmill: the gate needs a clean checkout", failed=True))),
-    facts(gate=gate(job=job(last="UNCHANGED: same findings as session s1; retried after 2026-10-08T09:00"))),
     facts(gate=gate(job=job(last="WAITING: session s1 waits on you: claude attach s1"))),
     facts(gate=gate(job=None)),
     facts(gate=gate(app=None, app_error="the App isn't installed")),
@@ -170,10 +169,6 @@ def test_s011_13_a_pull_request_carries_the_landing_fix_only_when_no_gate_lands(
         (gate(job=job(last_run=NOW - dt.timedelta(hours=1))), f"launchctl kickstart gui/501/{label(REPO)}"),
         (gate(job=job(last_exit="2")), "tail -n 50 /u/gate.log"),
         (gate(job=job(last="shipmill: the gate needs a clean checkout", failed=True)), "tail -n 50 /u/gate.log"),
-        (
-            gate(job=job(last="UNCHANGED: same findings as session s1; retried after 2026-10-08T09:00")),
-            "the same findings came back after session s1: read it (claude --resume s1), or wait for the retry",
-        ),
         (gate(job=job(last="WAITING: session s1 waits on you: claude attach s1")), "claude attach s1"),
         (gate(job=None), f"shipmill launchd {REPO}"),
         (gate(app=None, app_error="the App isn't installed"), f"shipmill app-install {REPO}"),

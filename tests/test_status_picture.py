@@ -113,7 +113,6 @@ def test_s009_2_a_broken_pipeline_row_is_stuck(state: str) -> None:
         (gate(job=job(last_run=NOW - dt.timedelta(hours=1))), "the gate last ran 1 h ago, every 15 min"),
         (gate(job=job(last_exit="2")), "the gate's last run exited 2"),
         (gate(job=job(last="shipmill: the gate needs a clean checkout", failed=True)), "last tick failed"),
-        (gate(job=job(last="UNCHANGED: same findings; retried after 2026-10-08T09:00")), "retried after"),
     ],
 )
 def test_s009_3_a_gate_that_isnt_ticking_is_stuck(changed: Gate, reason: str) -> None:
@@ -716,7 +715,7 @@ def test_s009_18_an_untrusted_pull_request_links_to_the_pull() -> None:
         ),
         (
             gate(job=job(last="UNCHANGED: same findings as session s; retried after 2026-10-08T09:00+00:00")),
-            "cooldown: same findings, retry 2026-10-08T09:00+00:00, launchd every 15 min",
+            "waiting: all it found was handed out, launchd every 15 min",
         ),
         (
             gate(job=job(last="WAITING: session s1 waits on you: claude attach s1")),

@@ -18,7 +18,7 @@ from shipmill.domain.release.version import Version
 from shipmill.policy.agents import AgentsConfig
 from shipmill.policy.gate_job import CHECK_FAILURES, Gate, Job, JobFiles, first_line
 from shipmill.store.gate_cli import CLI_RECORD, load_cli
-from shipmill.store.gate_records import TICK, load_tick
+from shipmill.store.gate_records import HANDED, TICK, load_handed, load_tick
 from shipmill.store.gates import ReadCredential, for_mode, job_credential, job_key
 from shipmill.store.launchd_jobs import cli_fix, floating, read_job
 from shipmill.store.walk_records import SWEEP, load_swept
@@ -180,8 +180,9 @@ def gate_of(
 def with_tick(gate: Gate, state: Path | None) -> Gate:
     """Spec 048: the gate's last real tick, tick.json in its state folder, and spec 047: its last
     sweep's config-upgrade proposal, from sweep.json, for the gate check; one that can't be read is
-    that check's error, never the report's end (D-55). And the tracked changes its ticks set aside (D-251), in the
-    private git dirs of the repo's worktrees, beside the state folder. A folder outside git keeps none"""
+    that check's error, never the report's end (D-55). #4028: what it handed out, handed.json's. And the
+    tracked changes its ticks set aside (D-251), in the private git dirs of the repo's worktrees, beside the state
+    folder. A folder outside git keeps none"""
     if state is None:
         return gate
     saved = sorted(state.parent.glob(f"worktrees/*/{DISPLACED}/*{EDITS}"))
@@ -190,6 +191,11 @@ def with_tick(gate: Gate, state: Path | None) -> Gate:
         gate = dataclasses.replace(gate, tick=load_tick(state / TICK))
     except CHECK_FAILURES as exc:
         gate = dataclasses.replace(gate, tick_error=first_line(exc))
+    if gate.agents is not None:
+        try:
+            gate = dataclasses.replace(gate, hands=load_handed(state / HANDED).hands)
+        except CHECK_FAILURES as exc:
+            gate = dataclasses.replace(gate, hands_error=first_line(exc))
     try:
         swept = load_swept(state / SWEEP)
     except CHECK_FAILURES as exc:

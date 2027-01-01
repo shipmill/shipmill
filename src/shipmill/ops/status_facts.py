@@ -12,10 +12,11 @@ older than it leaves them so.
 
 import dataclasses
 import datetime as dt
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 
 from shipmill.domain.gate.gate_records import ago
+from shipmill.domain.gate.hand_items import ItemsNow, items_now
 from shipmill.domain.gate.kept_report import GOALS_PART, IssueReadings, Kept, KeptGoals, KeptPull, KeptWalk, Open
 from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.watch_feedback import ACCEPTED, NEW_FEEDBACK, SPEC_DUE
@@ -43,6 +44,7 @@ from shipmill.domain.items.label_registry import READY, UPGRADE
 from shipmill.domain.items.listing import Listed
 from shipmill.domain.items.triage_rows import row_fields
 from shipmill.domain.items.triage_shown import TriageRow
+from shipmill.policy.agents import Filler
 
 HOLD = "HOLD"
 LAND_QUEUED = "LAND_QUEUED"
@@ -367,6 +369,16 @@ def shared_over(
     numbers = [*issues, *(n for n in named(rows, state) if n not in placed)]
     vetoed, waiting = (numbers, ()) if state == VETOED else ((), numbers)
     return put(rows, {state}, shared_rows(repo, vetoed, waiting, ()))
+
+
+def items_of(
+    rows: Iterable[WatchRow],
+    issues: Iterable[TriageRow],
+    pulls: Iterable[KeptPull],
+    maintainers: Callable[[], Iterable[Filler]],
+) -> ItemsNow:
+    """#4028: where the rows put the open items, for when the gate takes each it handed out again"""
+    return items_now(rows, issues, {p.number: p.maintainer for p in pulls}, lambda: [str(m) for m in maintainers()])
 
 
 def together(repo: str, kept: Kept, tag: str | None = None) -> Shown:

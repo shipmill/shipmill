@@ -120,11 +120,16 @@ class Hand:
         names an item not read as closed (open, or unread), which waits on that item instead,
         whatever its age; one whose waits names a closed item is due as one without waits. A
         hand with wake is never due: a subject is handed on time once per idle stretch (S-092-7)"""
+        at = self.due_at(idle_days, read)
+        return at is not None and now >= at
+
+    def due_at(self, idle_days: int, read: Mapping[ItemRef, WaitedItem]) -> dt.datetime | None:
+        """When due reads true (#4028); None when no time does it, as for a hand that isn't idle"""
         if not self.idle or self.wake or idle_days == 0:
-            return False
+            return None
         if self.waits is not None and ((item := read.get(self.waits)) is None or not item.closed):
-            return False
-        return now - self.at >= dt.timedelta(days=idle_days)
+            return None
+        return self.at + dt.timedelta(days=idle_days)
 
     def record(self) -> dict[str, object]:
         found: dict[str, object] = {"session": self.session, "at": self.at.isoformat()}
@@ -872,7 +877,7 @@ def upgrade_fix(repo: str) -> str:
     return f"grant the gate's GitHub App `issues: write` on {repo} in its settings, then accept it on its installation"
 
 
-HOLDS_ON_MAINTAINER = "every handed item waits on the maintainer"  # #2602: status reads this part
+HOLDS_ON_MAINTAINER = "every handed item waits on the maintainer"  # #2602: for a person who reads the log
 # S-095-9: the fix of a dead session that never reached GitHub, as the gate writes it and status reads
 # it back, a pattern's text, which each of them compiles
 NO_GITHUB_SHAPE = (

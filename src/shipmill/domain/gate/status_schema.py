@@ -19,6 +19,7 @@ from shipmill.domain.gate.status_report import (
     TakenBy,
     WorkKind,
 )
+from shipmill.domain.gate.taken_again import AgainOn
 
 type Word = str | int | bool | None | Sequence[Word] | Mapping[str, Word]  # what a schema is written in
 type Schema = dict[str, Word]
@@ -32,6 +33,10 @@ FIRST = "The first of them, at most --limit"
 def values(kind: Iterable[StrEnum], said: str | None = None) -> Schema:
     found: Schema = {"enum": [one.value for one in kind]}
     return found if said is None else {**found, "description": said}
+
+
+def value_or_null(kind: Iterable[StrEnum], said: str) -> Schema:
+    return {"enum": [*(one.value for one in kind), None], "description": said}
 
 
 def text(said: str) -> Schema:
@@ -185,6 +190,20 @@ DEFS: Mapping[str, Schema] = {
         why=text_or_null("Why nobody takes it; null when the gate or a session does"),
         serves=serves(SERVES),
         outsider=flag_or_null(OUTSIDER),
+        retry_on=value_or_null(
+            [on for on in AgainOn if on not in (AgainOn.MAINTAINER, AgainOn.PERSON)],  # never in next
+            "What the gate, which handed the item out before, waits for to take it again. now: nothing, its next walk"
+            " takes it. time: the time in retry_at. change: a change on the item, or on the item it waits on,"
+            " and no time does it, so taken_by is nobody. unknown: no read here says. taken_by is gate with every other"
+            " value. Null when the gate never handed it out as it is now, or doesn't take it as things are",
+        ),
+        retry_at=or_null(
+            "time",
+            "With retry_on time, when the gate takes it again. With change or unknown, the time before which a change"
+            " alone doesn't do it, null once that is past. A push whose checks finish, or the close of all it waits on,"
+            " can bring it sooner. Null with now",
+        ),
+        retry_when=text_or_null("retry_on and retry_at in words, read after: the gate takes it again; null without"),
     ),
     "goal": fields(
         "An open goal of the direction, docs/product.md",
@@ -219,6 +238,11 @@ DEFS: Mapping[str, Schema] = {
         ref=ref("ref"),
         title=text_or_null("Its title, null when the gate kept none"),
         at={**ref("time"), "description": "When it merged"},
+        recorded_at=or_null(
+            "time",
+            "When the gate wrote the record this comes from, so a pull request merged later may be missing; null when"
+            " the record has no time",
+        ),
     ),
     "problem": fields(
         "Something about the machinery",
@@ -227,7 +251,7 @@ DEFS: Mapping[str, Schema] = {
             "What it is about. release: a release failed, is due or is missing from its registry. environment: a"
             " deploy or an environment. incident: an open incident. default_branch: its checks are red, or were."
             " milestone: a release milestone. stalled_item: nothing moves on an item others wait on."
-            " set_aside_item: the gate stopped handing an item out until it changes. retried_item: the gate waits"
+            " set_aside_item: the gate stopped handing an item out. retried_item: the gate waits"
             " before it tries an item again. session_without_github: a session never reached GitHub. gate: the"
             " gate's job on this host. gate_paused: the gate starts no session for now. sessions: the sessions of"
             " this host. github_app: the gate's App. shipmill_version: a newer release, or an install that is"
@@ -241,6 +265,11 @@ DEFS: Mapping[str, Schema] = {
         what=text("What it is, in words"),
         fix=text_or_null("The command or the words that clear it, null when nothing has to be done"),
         refs=many("ref", "The items it is about, none when it is about none"),
+        retry_at=or_null(
+            "time",
+            "When the gate takes the first of refs again that it takes at a time, for an item it handed out; next gives"
+            " each one's. Null for any other, or when no time does it or none is known",
+        ),
     ),
     "gap": fields(
         "One thing the answer lacks",

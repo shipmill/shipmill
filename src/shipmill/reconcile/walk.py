@@ -47,6 +47,7 @@ from shipmill.domain.gate.start import (
     holds,
     stack_bases,
 )
+from shipmill.domain.gate.taken_again import AgainOn, Seen, taken_again
 from shipmill.domain.gate.walk_order import (
     BUILD,
     KINDS,
@@ -510,28 +511,33 @@ def walk(given: WalkInput, trace: dict[int, Met] | None = None) -> Walked:
                     and listing_read is not None
                     and freed_issue(had, listing_read.items.get(n))
                 )
-                if had is None or ends:
+                marker = woke.get(n)
+                again = None
+                if had is not None:  # #4028: the one rule, which `status` and `factory` print; read only past retry
+                    still = had.session != given.dead and idle(had, n, changes.pulls, issues) and not woken(had, marker)
+                    seen = Seen(
+                        None if had.within(now, retry) else still,
+                        ends,
+                        None if marker is None else marker.item,
+                        read=waited,
+                    )
+                    again = taken_again(had, now, retry, given.idle_days, seen)
+                if had is None or again is None:
                     pass
-                elif had.within(now, retry):
+                elif again.on is AgainOn.NOW:
+                    days = (now - had.at).days if again.idle else None  # spec 092: handed once more, on time
+                elif not again.idle:
                     first = first or (key, had, None)
                     meet(n, taken_as(had), item, number, hand=had)
                     if item.state == PRS_OPEN and (sha := checking(had, changes.pulls.get(n))) is not None:
                         checks[key] = sha
                     continue
-                elif (
-                    had.ended in (None, End.OK)
-                    and had.session != given.dead
-                    and idle(had, n, changes.pulls, issues)
-                    and not woken(had, woke.get(n))
-                ):
-                    waits = None if (marker := woke.get(n)) is None else marker.item
-                    parked = replace(had, idle=True, waits=waits)
-                    if not parked.due(now, given.idle_days, waited):
-                        marked[key] = waits
-                        first = first or (key, parked, None)
-                        meet(n, Walk.IDLE, item, number, hand=parked)
-                        continue
-                    days = (now - had.at).days  # spec 092: handed once more, on time
+                else:
+                    marked[key] = again.waits
+                    parked = replace(had, idle=True, waits=again.waits)
+                    first = first or (key, parked, None)
+                    meet(n, Walk.IDLE, item, number, hand=parked)
+                    continue
                 # else changed since its hand: handed again, its hand replaced
                 claimed_by = claim_on(n)
                 if item.kind in BUILD and claimed_by is not None:

@@ -39,6 +39,7 @@ from shipmill.host.processes import start_time
 from shipmill.host.repo_checkout import repo_of, top_of
 from shipmill.host.session_tree import tree_kept
 from shipmill.host.worktrees import ClaudeSessions, GitTreeReads
+from shipmill.ops import status_facts
 from shipmill.ops.host_checks import (
     Check,
     Detail,
@@ -52,11 +53,14 @@ from shipmill.ops.host_checks import (
     row_fix,
     sessions_check,
     shipmill_check,
+    with_again,
 )
+from shipmill.policy.agents import MAINTAINER, Filler, Login
 from shipmill.policy.gate_job import CHECK_FAILURES, Gate, first_line
 from shipmill.policy.table import CONFIG_PATH
 from shipmill.store.gate_job import gate_of, with_tick
 from shipmill.store.gate_records import PRUNE, load_prune
+from shipmill.store.kept_facts import kept_items, load_kept
 from shipmill.store.launchd_jobs import read_job
 from shipmill.store.launches import RECORD, load_launches, running_launches
 
@@ -146,6 +150,15 @@ def config_of(top: Path) -> Config:
     return Config(text, policy.load(text, str(path)))
 
 
+def maintainers_of(config: Config, host: Host) -> tuple[Filler, ...]:
+    """#4028: who the maintainer is by the config, else by the gate's SHIPMILL_MAINTAINER. None where only the host's gh
+    login would say (S-036-4), which this check doesn't ask: a parked pull request then waits on the login it names"""
+    listed = None if config.agents is None else config.agents.roles.get(MAINTAINER)
+    if listed is not None and listed.fillers:
+        return listed.fillers
+    return (Login(host.maintainer),) if host.maintainer else ()
+
+
 def host_section(repo: str, top: Path, section: str, now: dt.datetime, host: Host) -> tuple[WatchRow, ...]:
     """One host section of `state watch`, reading nothing of the pipeline (S-044-5); the shipmill
     section counts every keyed install on the host in PLUGIN_SHADOWING, as status's read of it
@@ -175,7 +188,15 @@ def reads_of(
             host.uid,
             functools.partial(inspect, uid=host.uid),
         )
-        return with_tick(read, state)
+        read = with_tick(read, state)
+        if state is None or not read.hands:
+            return read
+        kept = load_kept(state, repo, host.mounts)  # #4028: what the gate's items are, as kept here, no call to GitHub
+        shown = status_facts.together(repo, kept) if kept.answers else None
+        placed = None
+        if shown is not None:
+            placed = status_facts.items_of(shown.rows, shown.issues, shown.pulls, lambda: maintainers_of(found, host))
+        return with_again(read, kept_items(state, repo, read.hands, kept.open, host.mounts), now, placed)
 
     def main() -> Main:
         branch = landing_branch(repo, config().settings)
@@ -426,8 +447,9 @@ def run(argv: Sequence[str], host: Host | None = None) -> Factory:
         choices=[name.value for name in CheckName],
         metavar="CHECK",
         help=(
-            "run this check alone, reading only what it needs: gate reads the launchd job and tick.json,"
-            " nothing of GitHub (#2592); one of %(choices)s"
+            "run this check alone, reading only what it needs: gate reads the launchd job and what this host keeps in"
+            " the gate's state folder (tick.json, handed.json, its last reads of the items), nothing of GitHub (#2592);"
+            " one of %(choices)s"
         ),
     )
     args = parser.parse_args(argv)

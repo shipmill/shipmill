@@ -106,9 +106,9 @@ A `waiting` item's holder is the one its own row gives. For an issue it is triag
 lives in `src/shipmill/walk.py`, beside the tiers, and nothing else holds a copy.
 
 `reason` reads, by `walk`: `would hand: tier <n> <row>`; `due: after #<m>`; `running in
-session <id>`; `handed to session <id> at <at> UTC, ended ok; handed again after <until> UTC,
-or when it changes`; `handed to session <id> at <at> UTC, ended <end>; retried after <until>
-UTC`; `idle since <at> UTC: waits on <owner/name#N>` or `: handed again once it changes`;
+session <id>`; `handed to session <id> at <at> UTC, ended ok; handed again <when>`; `handed to session <id> at <at> UTC, ended <end>; retried after <until>
+UTC`; `idle since <at> UTC: waits on <owner/name#N>` or `: handed again <when>`, `<when>` being the
+words of the walk's own rule for it (spec 009, "Whether the gate is stuck or waits", #4028);
 `claimed by <holder> until <until> UTC`; `questions limit: <k> wait on you`; `land is observe`;
 `<state>: <note>` for an issue and `<row>: <detail>` for a pull request when `waiting`.
 

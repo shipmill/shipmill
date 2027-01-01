@@ -208,6 +208,7 @@ def test_s009_36_a_default_run_gives_the_fields_with_no_read_more_and_the_text_a
             "ref": f"{REPO}#770",
             "title": title,
             "at": (LATER - dt.timedelta(hours=20)).isoformat(),
+            "recorded_at": (LATER - dt.timedelta(hours=1)).isoformat(),
         }
     assert texts[0] == texts[1] and "Fix the thing" not in texts[1]
     assert calls[0] == calls[1] == [["repo", "view"], ["issue", "list"]] * 2

@@ -65,17 +65,17 @@ def test_the_gate_checks_state_comes_from_the_jobs_facts(found: Gate, state: Gat
         assert record["state"] == state.value
 
 
-def test_2602_a_walk_whose_every_hand_waits_on_the_maintainer_reads_as_a_quiet_tick() -> None:
-    """The issue's Check: the sweep's UNCHANGED walk answers as a QUIET tick, with no "read that session" fix"""
+def test_2602_an_unchanged_walk_reads_as_a_quiet_tick_whoever_its_items_wait_on() -> None:
+    """#2602's Check, for every UNCHANGED walk since #4028: no "read that session" fix, and the same state"""
     waits = f"{HOLDS_ON_MAINTAINER}: #3 waits on {REPO}#40, #5 waits on {REPO}#40"
     same = "UNCHANGED: same findings as session s0, which wrote nothing on it; it waits for a change"
-    quiet, held, cooldown = (
+    quiet, held, spent = (
         gate_check(gate(job=job(last=last)), REPO, NOW, "x")
         for last in ("QUIET: no item due", f"{same}; {waits}", same)
     )
     assert held.ok is quiet.ok is True and held.state is quiet.state
-    assert held.value.startswith(waits) and not any("claude --resume" in fix for fix in held.fixes)
-    assert not cooldown.ok and cooldown.value.startswith("cooldown: same findings")
+    assert held == spent and spent.fixes == ()
+    assert spent.value.startswith("waiting: all it found was handed out")
 
 
 def test_an_unloaded_job_reads_off_and_ok_with_no_fix() -> None:

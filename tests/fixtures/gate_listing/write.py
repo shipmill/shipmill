@@ -5,7 +5,8 @@ wheel, never this checkout, whose `walk.py` is gone:
     uvx --from shipmill==0.417.0 python tests/fixtures/gate_listing/write.py
 
 Slice 20 (#3636) then changed one answer in the file: #28, which a `found` hold keeps, is the maintainer's
-(S-173-32), which that release said was the agent's.
+(S-173-32), which that release said was the agent's. #4028 then changed the words of when
+#3, handed, and #27, idle, are handed again: they are `taken_again`'s (S-141-2).
 
 `tests/test_s173_listing.py` builds the same cases with v2's types and compares its answers"""
 

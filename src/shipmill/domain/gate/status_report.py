@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 
+from shipmill.domain.gate.taken_again import AgainOn
 from shipmill.domain.items.issue_origin import LOGIN_UNREAD
 from shipmill.domain.reference import ItemRef
 
@@ -241,10 +242,24 @@ class Work:
     why: str | None = None
     serves: tuple[str, ...] | None = None
     outsider: bool | None = None
+    retry_on: AgainOn | None = None  # #4028: what the gate waits for before it takes it again; None: never handed out
+    retry_at: dt.datetime | None = None  # and the time, or the one before which it doesn't (`Again.earliest`)
+    retry_when: str | None = None  # the same in words (`Again.said`)
 
     def __post_init__(self) -> None:
         if (self.taken_by is TakenBy.NOBODY) is not bool(self.why):
             raise ValueError(f"work says why exactly when nobody takes it: {self.ref or self.title}, {self.why!r}")
+        if self.retry_on in (AgainOn.MAINTAINER, AgainOn.PERSON):
+            raise ValueError(f"an agent's work never waits for a person's step: {self.ref}")
+        if (self.retry_on is None) is not (self.retry_when is None):
+            raise ValueError(f"work says in words exactly what it waits for: {self.ref}, {self.retry_when!r}")
+        if self.retry_on is AgainOn.TIME and self.retry_at is None:
+            raise ValueError(f"work taken again at a time has it: {self.ref}")
+        if self.retry_at is not None and self.retry_on in (None, AgainOn.NOW):
+            raise ValueError(f"only work the gate waits to take again has a time: {self.ref}")
+        by = TakenBy.NOBODY if self.retry_on is AgainOn.CHANGE else TakenBy.GATE
+        if self.retry_on is not None and self.taken_by is not by:
+            raise ValueError(f"{self.retry_on} goes with {by}, got {self.taken_by}: {self.ref}")
         if self.ref is None and not self.title:
             raise ValueError("work about no item says in its title what it is about")
 
@@ -313,6 +328,7 @@ class LastLanded:
     ref: ItemRef
     title: str | None
     at: dt.datetime
+    recorded_at: dt.datetime | None = None  # #4028: when the gate wrote the record it comes from
 
 
 class ProblemKind(StrEnum):
@@ -351,6 +367,7 @@ class Problem:
     what: str
     fix: str | None = None
     refs: tuple[ItemRef, ...] = ()
+    retry_at: dt.datetime | None = None  # #4028: when the first of refs is tried again
 
 
 @dataclass(frozen=True, slots=True)

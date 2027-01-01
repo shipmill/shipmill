@@ -148,8 +148,8 @@ def test_s141_2_each_status_of_the_table_with_its_holder_and_until(tmp_path: Pat
     items = by_number(found)
     assert (items[3]["walk"], items[3]["holder"], items[3]["until"]) == ("handed", "agent", (AT + RETRY).isoformat())
     assert items[3]["reason"] == (
-        "handed to session s1 at 2026-10-27 09:12 UTC, ended ok; handed again after 2026-10-28 09:12 UTC,"
-        " or when it changes"
+        "handed to session s1 at 2026-10-27 09:12 UTC, ended ok; handed again after 2026-10-28 09:12 UTC"
+        " if it changed since, else at a time not known here"
     )
     assert (items[4]["walk"], items[4]["holder"], items[4]["until"]) == (
         "backoff",

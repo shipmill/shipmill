@@ -76,7 +76,8 @@ def test_3943_the_text_says_since_when_each_question_waits_what_runs_and_what_la
     began = LATER - dt.timedelta(minutes=5 + 12)  # 12 minutes at the tick, 5 minutes ago
     assert lines[at + 1] == f"    gate session {SESSION[:8]}, since {began:%Y-%m-%d %H:%M}Z: {URL}/issues/42"
     landed = LATER - dt.timedelta(hours=20)
-    assert f"  last landed: {URL}/pull/770 {landed:%Y-%m-%d %H:%M}Z" in lines
+    seen = LATER - dt.timedelta(hours=1)  # #4028: the record it comes from
+    assert f"  last landed: {URL}/pull/770 {landed:%Y-%m-%d %H:%M}Z, as recorded {seen:%Y-%m-%d %H:%M}Z" in lines
     assert lines[-1] == f"  oldest fact: {LATER - dt.timedelta(hours=3):%Y-%m-%d %H:%M}Z"
 
 
@@ -126,9 +127,9 @@ def test_3943_the_last_landed_is_the_newest_record_that_holds_one(tmp_path: Path
     journal = tmp_path / "ticks.jsonl"
     journal.write_text(tick_line(T0, landed) + tick_line(LATER, newer) + "not json\n" + tick_line(LATER, None))
     gate = status.Gate(None, False, False, None, None, None, None, None)
-    assert status.kept_flight(gate, tmp_path) == newer  # past the line it can't read and the tick with none
+    assert status.kept_flight(gate, tmp_path) == (newer, LATER)  # past the line it can't read and the tick with none
     ticked = replace(gate, tick=TickRecord(LATER, "QUIET", "nothing", None, None, in_flight=landed))
-    assert status.kept_flight(ticked, tmp_path) == landed  # tick.json's is the newest tick's
+    assert status.kept_flight(ticked, tmp_path) == (landed, LATER)  # tick.json's is the newest tick's
     assert status.kept_flight(gate, tmp_path / "none") is None
 
 

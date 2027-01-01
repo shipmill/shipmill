@@ -6,18 +6,21 @@ import datetime as dt
 import json
 import plistlib
 import subprocess
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.app_identity import Identity
 from shipmill.domain.gate.credential import Credential
 from shipmill.domain.gate.gate_records import (
+    Hand,
     PruneRecord,
     TickRecord,
 )
 from shipmill.domain.gate.plugin_install import GateCli
 from shipmill.domain.gate.sweep_writes import Proposals
+from shipmill.domain.gate.taken_again import Again
 from shipmill.policy.agents import AgentsConfig
 
 
@@ -71,7 +74,10 @@ class Gate:
     tick_error: str | None = None  # spec 048: tick.json's read failed, the gate check's error
     upgrades: Proposals | None = None  # the last sweep's config-upgrade proposal, from sweep.json (spec 047)
     sweep_error: str | None = None  # spec 047: sweep.json's read failed, the gate check's error
-
+    hands: Mapping[str, Hand] | None = None  # #4028: what the gate handed out, handed.json's; None: not read
+    # #4028: when it takes each again, by the same keys, as `taken_again` says (`host_checks.with_again`)
+    again: Mapping[str, Again] = field(default_factory=dict)
+    hands_error: str | None = None  # #4028: handed.json's read failed, the gate check's error
     saved_edits: tuple[Path, ...] = ()  # the folders of tracked changes the gate set aside, until deleted (D-251)
 
     @property

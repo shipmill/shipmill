@@ -373,7 +373,7 @@ def test_s009_50_work_nobody_takes_says_why_and_other_work_says_nothing() -> Non
     assert whys(Row("HOLD", "#3", "freeze", False, fix="close it")) == [(nobody, "the gate is on hold: #3")]
     assert whys(gate=gate(job=job(loaded=False))) == [(nobody, "the gate's job on this host is not loaded")]
     idle = Row("GATE_IDLE", "ISSUES NEW #5", "idle since yesterday", False)
-    assert whys(idle) == [(nobody, "the gate stopped handing it out until it changes")]
+    assert whys(idle) == [(nobody, "the gate stopped handing it out")]
     goal, retro = (
         Row("PLANS", REPO, "PLAN_DUE G-1", True),
         Row("DIRECTION_DUE", REPO, "G-1 met for 4 weeks; G-6 stalled for 3 weeks", True),

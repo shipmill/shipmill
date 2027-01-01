@@ -83,11 +83,56 @@ The first that holds:
   (`BOT_FAILED`, `BOT_STALLED`, `BOT_PLAN_FAILED`, `WORK_BRANCH_STALE`), a release is missing from its registry
   (`NOT_PUBLISHED`), operate failed, an environment is unhealthy, an incident is open, or a check of this host
   finds the gate not ticking (S-009-3) or the App not connected (S-009-4)
+  A gate that waits is no problem (#4028): see "Whether the gate is stuck or waits"
 - **WAITS_ON_YOU**: `waits_on_you` isn't empty
 - **WORKING**: something runs now: a session of the gate, or a workflow run a live read saw
 - **READY**: `next` isn't empty, and nothing runs
 - **UNKNOWN**: none of these, but a part was never read here, so nobody can say that there is nothing to do
 - **IDLE**: none of these
+
+### Whether the gate is stuck or waits
+
+One rule over the action its last tick recorded decides it (#4028), for `status` and `factory` alike, and never the
+words of the log's line. Every action has one place, in one table (`domain/gate/tick_place.py`):
+
+| Place | Actions | What the answer says |
+| --- | --- | --- |
+| stuck: it can't go on until somebody does something | `ERROR`, `STALLED`, `SESSION_DEAD` | a problem, STUCK |
+| the same, when one known step of the maintainer's clears it | `CLAUDE_AUTH`, `GITHUB_AUTH`, `PLUGIN_MISSING`, `WAITING`; `PAUSED` by a refused credential, a full disk or a preflight of the host | a step of `waits_on_you` |
+| waits: the gate is fine, and its work waits for a time or an event | `UNCHANGED`; `PAUSED` by a usage limit or GitHub's | a notice, never a verdict |
+| neither: the tick did its work, or another part says it | `QUIET`, `RUNNING`, `LAUNCH`, `HELD`, and the retired `PYPI_WAIT` and `HOOKS_FAILED` | nothing |
+
+A failing tick (spec 048) and a job that should run and doesn't (S-009-3) are stuck whatever the action. A `PAUSED` of
+a cause this release doesn't know is neither. A tick that left no record reads by the action its line in the log starts
+with, in the same table. The tick's own cause comes before its exit code (S-048-13), and a `handed.json` that can't be
+read, which stops every tick, fails a loaded job beside it.
+
+When the gate takes an item again that it handed out is one rule, `taken_again` (`domain/gate/taken_again.py`). The walk
+hands by its answer for now, and `status` and `factory` print its answer, so they never say what the walk won't do:
+
+| The item | Taken again |
+| --- | --- |
+| its session ended with an error | at the end of its backoff (spec 089) |
+| its session ended, and the item changed since it was handed | at `retry_hours` |
+| its session ended, and nothing changed on it: idle past `retry_hours` (spec 061) | once it changes, or after `idle_days` (spec 092), whichever comes first; with `idle_days = 0`, or after a wake, only once it changes. Before `retry_hours` a change frees nothing |
+| idle, and it names an item it waits on | once it or that item changes |
+| what it waits on closed, or a push finished its checks (specs 137 and 168) | on the next walk |
+| no read here says what happened on it since | unknown, and not before the end of `retry_hours` |
+
+Whose step the item is comes from its row in the watch or triage's reading of it, never from its labels alone: a question
+whose reply is in keeps its label and is the gate's again. An item that waits on the maintainer is taken again once they
+answer or act, and the gate line leaves out a hand that no agent's row names its item by any more.
+
+The facts are the gate's hands (`handed.json`) and the open items' list kept here, not the tick's line, so two ticks
+with the same items give the same answer, whatever each wrote. The hand of a closed item counts for nothing. `next` has
+what each item waits for in `retry_on`, the time of it or the one it isn't taken before in `retry_at`, and both in words
+in `retry_when`, the words every other place prints, the notices and the gate's listing (spec 141) among them. Nobody
+takes an item that waits for a change, so its `why` says it. A notice per kind of wait names its items in `refs`, with
+the time of the first in `retry_at`. An item whose state changed since, so that the gate would take it now, waits for
+nothing.
+
+`last_landed` comes from a record the gate writes on some of its ticks, and `recorded_at` is when it wrote that one:
+a pull request merged later may be missing.
 
 ### Whether the repository is healthy
 
@@ -170,6 +215,7 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
   interval ago while it isn't running, its last exit code is a number other than 0, or the
   log's last line is a failed tick's or an `UNCHANGED` decision; not before the first run,
   after a wake, or off a Mac; and no job on this Mac waits on you instead
+  - Amended by #4028 (the maintainer's answer of 2027-01-01): an `UNCHANGED` decision is no reason, since the gate is fine and its work waits; what its last tick says of the gate is S-009-62's
   - Amended by #2592 (the maintainer's answer of 2026-12-10, option 1 `off`): a job that isn't loaded is no reason; unloading the gate is the maintainer's choice, so the factory's gate check reads `off`, `ok` true, with no fix, and its line still says `not loaded` (S-009-20)
 - S-009-4: the verdict is STUCK when `[agents] app_id` is set and the App check fails, and
   the app line shows the check's error; a key missing on this host is no reason, and the
@@ -306,6 +352,22 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
   the whole answer does
 - S-009-61: the text says nothing twice: a group's split is left out where the summary line gives it, the folded count is
   in the JSON alone, and the config upgrades on offer are one line with their number and the command that lists them
+- S-009-62: each action a tick records, and each cause of a `PAUSED` one, has its place in one table: stuck, a step of the
+  maintainer's, a wait, or neither. `status` and `factory` read the gate's last tick by it and by nothing in the tick's
+  words but a pause's cause, which each pause writes first; an action or a cause without a place fails a test
+- S-009-63: when the gate takes an item again is one rule, which its walk hands by and `status` and `factory` print: at a
+  time, once the item or the one it waits on changes, and not before its hold ends, once the maintainer answers or acts
+  when its row says it waits on them, once the person does whom its row names, or unknown. No reader says an item waits
+  that the walk hands out then, and nothing in the answer gives an item two waiters or two times. Items taken again
+  at a time are one notice of kind `retried_item`, with the items in `refs`, the time of the first in `retry_at`, and both
+  in one sentence without the log's line; those that wait for a change are one of kind `set_aside_item` with no time. An
+  item with a row of its own keeps that notice. The same items give the same answer whether the last tick was `UNCHANGED`
+  or `QUIET`
+- S-009-64: each piece of work of `next` that the gate handed out has in `retry_on` what it waits for, in `retry_at` that time or
+  the one it isn't taken before, and in `retry_when` both in words, which the text prints; `taken_by` is `nobody` for one
+  that waits for a change, and only then. All are null for work never handed out
+- S-009-65: `last_landed` has in `recorded_at` when the gate wrote the record it comes from, and the text says it; a
+  record without a time gives null
 
 ## Out of scope
 
@@ -349,6 +411,7 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
 - shipmill/shipmill#3992: S-009-46, S-009-47, S-009-48, S-009-49, S-009-50, S-009-51
 - shipmill/shipmill#4015: S-009-52, S-009-53, S-009-54, S-009-55
 - shipmill/shipmill#4016: S-009-56, S-009-57, S-009-58, S-009-59, S-009-60, S-009-61
+- shipmill/shipmill#4028: S-009-62, S-009-63, S-009-64, S-009-65
 - shipmill/shipmill#3967: S-009-37, S-009-38, S-009-39, S-009-40, S-009-41, S-009-42, S-009-43, S-009-44, S-009-45
 
 ## Verification
@@ -419,3 +482,7 @@ real on this repo on 2026-10-07: WORKING, with the summary's lines as Each line 
 - S-009-59: `test_s009_59_a_question_has_the_command_that_prints_it_and_no_other_step_has`, passing
 - S-009-60: the `test_s009_60_*` tests of `tests/test_4016_status_kinds.py`, passing
 - S-009-61: the `test_s009_61_*` tests of `tests/test_4016_status_kinds.py`, passing
+- S-009-62: the `test_s009_62_*` tests of `tests/test_4028_gate_waits.py`, passing
+- S-009-63: the `test_s009_63_*` tests of `tests/test_4028_gate_waits.py`, passing
+- S-009-64: the `test_s009_64_*` tests of `tests/test_4028_gate_waits.py`, passing
+- S-009-65: the `test_s009_65_*` tests of `tests/test_4028_gate_waits.py`, passing
