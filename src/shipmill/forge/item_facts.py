@@ -70,6 +70,7 @@ from shipmill.domain.items.item_text import label_roles as label_roles
 from shipmill.domain.items.item_text import labels_assignee_note as labels_assignee_note
 from shipmill.domain.items.item_text import login as login
 from shipmill.domain.items.item_text import loose_labels as loose_labels
+from shipmill.domain.items.item_text import maintainers_item as maintainers_item
 from shipmill.domain.items.item_text import opening_kind as opening_kind
 from shipmill.domain.items.item_text import opens_as as opens_as
 from shipmill.domain.items.item_text import own_body as own_body
