@@ -139,9 +139,9 @@ DEFS: Mapping[str, Schema] = {
         title=text("Its outcome, or what a standing measure holds, cut when long"),
         state=values(
             GoalState,
-            "written: no project of it is open. planned: one is. overdue: past its date and not reviewed. For a"
-            " standing measure met, not_met, no_data, or held when it has no measure to read. unread: no read here"
-            " covers it",
+            "written: no project of it is open. planned: one is. overdue: past its date and not reviewed"
+            " as of the goals' last read; a review since shows on the next full read. For a standing measure"
+            " met, not_met, no_data, or held when it has no measure to read. unread: no read here covers it",
         ),
         reading=text_or_null("The measure's last value"),
         by=text_or_null("Its horizon, a date or a release; null for a standing measure"),

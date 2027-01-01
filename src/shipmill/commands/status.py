@@ -546,6 +546,7 @@ class Found:
     unread: tuple[str, ...] = ()
     oldest: dt.datetime | None = None
     unplaced: tuple[int, ...] = ()
+    goals_read: dt.datetime | None = None  # #3993: when the kept goals' report was read; None: a read of now
 
 
 def gate_here(gate: Gate, state: Path | None) -> bool:
@@ -732,7 +733,9 @@ def from_kept(repo: str, kept: Kept, loop: Sequence[WatchRow], tag: str | None) 
     shown = status_facts.together(repo, kept, tag)
     unread = tuple(part.name for part in shown.parts if part.at is None)
     oldest = min((part.at for part in shown.parts if part.at is not None), default=None)
-    return Found((*shown.rows, *loop), shown.issues, shown.pulls, shown.people, unread, oldest, shown.unplaced)
+    return Found(
+        (*shown.rows, *loop), shown.issues, shown.pulls, shown.people, unread, oldest, shown.unplaced, shown.goals_at
+    )
 
 
 DIRECTION_READ = "the direction, docs/product.md"
@@ -896,6 +899,7 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
             launched=launched,
             landed_titles=titled,
             goals=goals,
+            goals_read=found.goals_read,
             serves=known.serves,
             asked=known.asked,
             unread=needs.unread(unread),

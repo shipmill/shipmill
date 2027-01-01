@@ -2,11 +2,12 @@
 its facts and the graph's nodes of its open plans and projects. Lifted from `model.py` (spec 166
 build 4), which imports each name back"""
 
+import datetime as dt
 from collections.abc import Mapping
 from dataclasses import dataclass
 
 from shipmill.domain.items.fields import typed
-from shipmill.domain.items.goal import GoalFacts
+from shipmill.domain.items.goal import GoalFacts, Horizon
 from shipmill.domain.items.graph import Node
 from shipmill.domain.items.holder import GOAL_HOLDER, Holder
 from shipmill.domain.reference import ItemRef
@@ -61,3 +62,19 @@ def goal_state(
         return found
     when = f"past {goal.by}" if goal.past else f"release {goal.by} tagged"
     return GoalState("GOAL_OVERDUE", Holder.AGENT, f"{when}; {found.needs}")
+
+
+def utc_day(at: dt.datetime) -> dt.date:
+    """The UTC date of a moment, the calendar a date horizon is read in"""
+    return at.astimezone(dt.UTC).date()
+
+
+def passed_since(by: str | None, read: dt.datetime, now: dt.datetime) -> bool:
+    """#3993: whether a goal's date horizon passed between a read at read and now, each its UTC date, by
+    `Horizon.past` as the fresh read takes it (a `by` of that day is not yet past). A read that found the goal
+    written or planned after its date had found it reviewed, so only a date that passed since makes it overdue;
+    a release horizon, whose passing only the tags say, or none never does"""
+    if by is None:
+        return False
+    horizon = Horizon.parse(by)
+    return horizon.past(utc_day(now)) is True and horizon.past(utc_day(read)) is False

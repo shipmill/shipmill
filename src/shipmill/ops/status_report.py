@@ -50,6 +50,7 @@ from shipmill.domain.items import label as label_names
 from shipmill.domain.items import label_registry
 from shipmill.domain.items.agent_as_person import NAME as AGENT_AS_PERSON
 from shipmill.domain.items.agent_as_person import Flagged
+from shipmill.domain.items.goal_state import passed_since
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.item_rules import GOAL_PROPOSAL_NOTE, POOL_REVIEW_NOTE, SELF_FOUND_NOTE
 from shipmill.domain.items.kind import Kind
@@ -244,6 +245,7 @@ class Facts:
     launched: tuple[Running, ...] = ()  # #3943: the gate's sessions found running now
     landed_titles: Mapping[int, str] = field(default_factory=dict)  # #3948: as landed.json keeps them
     goals: tuple[GoalSeen, ...] = ()
+    goals_read: dt.datetime | None = None  # #3993: when the kept goals' report was read; None: a read of now
     serves: Mapping[int, tuple[str, ...]] | None = None  # the goals triage says each open item serves; None: unread
     asked: Mapping[int, dt.datetime] = field(default_factory=dict)  # #3943: when each question was asked, as cached
     unread: tuple[str, ...] = ()  # the parts no read here covers
@@ -708,10 +710,8 @@ def next_of(facts: Facts, places: Mapping[int, Where], runs: Sequence[LiveRun]) 
             found.append((6, 0, 0, Work(None, title, WorkKind.PLAN, gate)))
         elif r.state == "DIRECTION_DUE":  # D-165: the weekly retro's, which no gate tick runs
             found.append((LAST_TIER, 0, 0, Work(None, row_said(r), WorkKind.PLAN, TakenBy.NOBODY)))
-    for state, token in plan_tokens(facts.rows):
-        if not token.startswith("#"):  # D-165: a goal's plan, which no gate tick takes
-            said = NO_GOAL_PLAN.get(state, "{goal} needs its plan looked at").format(goal=token)
-            found.append((LAST_TIER, 0, 0, Work(None, said, WorkKind.PLAN, TakenBy.NOBODY)))
+    for said in goal_plans(facts):  # D-165: a goal's plan or review, which no gate tick takes
+        found.append((LAST_TIER, 0, 0, Work(None, said, WorkKind.PLAN, TakenBy.NOBODY)))
     return [work for *_, work in sorted(found, key=lambda entry: entry[:3])]
 
 
@@ -790,7 +790,10 @@ def running_of(facts: Facts) -> tuple[LiveRun, ...]:
 # -- the goals, the releases and what landed --------------------------------------------------
 
 
-def goal_state(goal: GoalSeen, reading: GoalReading | None) -> GoalState:
+def goal_state(goal: GoalSeen, reading: GoalReading | None, read: dt.datetime | None, now: dt.datetime) -> GoalState:
+    """How the read at read found the goal (None: a read of now), and overdue for a goal it found written or
+    planned whose date horizon has passed since (#3993), as the fresh read would find it unless a review came
+    after that read"""
     if reading is None:
         return GoalState.UNREAD
     if goal.measure:
@@ -799,12 +802,15 @@ def goal_state(goal: GoalSeen, reading: GoalReading | None) -> GoalState:
         )
     if reading.state == "dropped":  # open in the direction again: the read is older than that
         return GoalState.UNREAD
-    return GoalState.WRITTEN if reading.state is None else GoalState(reading.state)
+    found = GoalState.WRITTEN if reading.state is None else GoalState(reading.state)
+    if found in (GoalState.WRITTEN, GoalState.PLANNED) and read is not None and passed_since(goal.by, read, now):
+        return GoalState.OVERDUE
+    return found
 
 
 def goals_of(facts: Facts) -> tuple[Goal, ...]:
-    """The direction's open goals, each with how the last full read of the goals found it and the open items triage
-    says serve it"""
+    """The direction's open goals, each with how the last full read of the goals found it, a date passed since
+    included (#3993), and the open items triage says serve it"""
     readings = goal_readings(facts.rows)
     open_ = {i.number for i in facts.issues if not i.closed and i.state not in CLOSED_STATES}
     found = []
@@ -815,8 +821,22 @@ def goals_of(facts: Facts) -> tuple[Goal, ...]:
             serving = sorted((n for n, goals in facts.serves.items() if goal.id in goals and n in open_), reverse=True)
             work = OpenWork(len(serving), tuple(ItemRef(facts.repo, n) for n in serving))
         value = None if reading is None else reading.value
-        found.append(Goal(goal.id, shortened(goal.title), goal_state(goal, reading), value, goal.by, work))
+        state = goal_state(goal, reading, facts.goals_read, facts.now)
+        found.append(Goal(goal.id, shortened(goal.title), state, value, goal.by, work))
     return tuple(found)
+
+
+def goal_plans(facts: Facts) -> list[str]:
+    """What each goal the PLANS rows list asks for, once per goal: an overdue goal, as the kept row lists it or as
+    goals_of finds it now (#3993), asks for its review alone, and never also for a plan"""
+    tokens = [(state, token) for state, token in plan_tokens(facts.rows) if not token.startswith("#")]
+    overdue = {token for state, token in tokens if state == "GOAL_OVERDUE"}
+    overdue |= {goal.id for goal in goals_of(facts) if goal.state is GoalState.OVERDUE}
+    said: dict[str, str] = {}
+    for state, token in [*tokens, *(("GOAL_OVERDUE", goal) for goal in sorted(overdue))]:
+        asked = "GOAL_OVERDUE" if token in overdue else state
+        said.setdefault(token, NO_GOAL_PLAN.get(asked, "{goal} needs its plan looked at").format(goal=token))
+    return list(said.values())
 
 
 def releases_of(facts: Facts) -> Releases:
