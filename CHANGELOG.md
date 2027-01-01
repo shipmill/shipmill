@@ -7,6 +7,18 @@ bot.
 
 ## [Unreleased]
 
+## [0.465.0] - 2027-01-01
+
+### Fixed
+
+- The merge gate and `script base-red` count the newest run of an Actions job's workflow, started by the same event, on the base's head, so an older failed run, such as a dispatched one, no longer keeps the base red after a newer run of the same workflow passed; a newer run whose job was cancelled or skipped leaves the older failure standing, two workflows with a job of the same name stay two checks, and a dispatched run never replaces a push-started run's failure (#3958)
+- `shipmill status --schema` describes a goal's `id`, and the answer's `ok` and `command`, too, so every field of the schema carries a description, as S-009-40 asks (#3987)
+
+### Changed
+
+- `script pr-gate` run without `--bot-login` in a repo whose config at the default branch sets `[agents] app_id` takes the App's login from it, so the App's relayed answers count; where that login can't be read it exits 2 naming `--bot-login '<slug>[bot]'` instead of reading on without them (#3960)
+- `shipmill pr open`, where D-132's session-trailer rule is on (`[agents] app_id` set and the App available to the session), reads the commits the branch carries over its base, local and pushed, before any write and refuses with COMMIT_WITHOUT_SESSION a commit of fewer than two parents that names no session on a `Shipmill-Session:` line, listing each one and the `git rebase --exec` and `git push` commands that add the trailer, the push's lease pinned to the pushed head's commit as the delivery hook's force-push rule asks (D-36); merge commits, a branch whose commits all name a session, a person's pull request (`--session none`), and a repo or session where the rule is off open as before (#3964)
+
 ## [0.464.0] - 2027-01-01
 
 ### Changed
@@ -6795,7 +6807,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.464.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.465.0...HEAD
+[0.465.0]: https://github.com/shipmill/shipmill/compare/v0.464.0...v0.465.0
 [0.464.0]: https://github.com/shipmill/shipmill/compare/v0.463.0...v0.464.0
 [0.463.0]: https://github.com/shipmill/shipmill/compare/v0.462.1...v0.463.0
 [0.462.1]: https://github.com/shipmill/shipmill/compare/v0.462.0...v0.462.1
