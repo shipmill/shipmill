@@ -19,6 +19,7 @@ from shipmill.domain.gate.watch_tiers import VETOED, skill_fix
 from shipmill.domain.grammar import noted_state
 from shipmill.domain.items import item_rules
 from shipmill.domain.items.clause import UNHELD
+from shipmill.domain.items.issue_origin import AUTHOR_UNKNOWN
 from shipmill.domain.items.triage_shown import Room, TriageRow
 
 UNTRUSTED = "UNTRUSTED"
@@ -60,7 +61,7 @@ def issue_rows(
     acts on (action: whether state triage reads one), STALE_HANDOFF's own ISSUES row (#1313) and
     ISSUES_OPEN for the rest. An upgrade issue is in none of them, and one waiting on a reply joins
     waiting. An issue read UNTRUSTED (with --trusted-only, an author who is neither trusted nor the
-    --bot-login; the release workflow's upgrade issue is trusted, D-30) stays that and nothing else: an
+    --bot-login; a config upgrade's issue the release workflow opened is not one, D-267) stays that and nothing else: an
     unattended session never starts for it (D-16). So does each of untrusted_plans (spec 028), whatever it
     reads. directions are the open direction issues (spec 034), shipmill's question: none is in the issue
     rows, and one whose question waits on the maintainer is in waiting"""
@@ -71,7 +72,7 @@ def issue_rows(
     for issue in issues:
         if issue.number in untrusted_plans:
             continue  # untrusted, and nothing else
-        if issue.number in owned and issue.state == UNTRUSTED:
+        if issue.number in owned and issue.state in (UNTRUSTED, AUTHOR_UNKNOWN):
             untrusted_upgrades.add(issue.number)
         elif issue.number in directions and issue.state == NEEDS_DECISION:
             pass  # its question waits on the maintainer (spec 034)

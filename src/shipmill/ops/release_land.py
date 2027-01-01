@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.items.item_rules import WORKFLOW_BOT
+from shipmill.domain.items.issue_origin import WORKFLOW_BOT
 from shipmill.domain.release.app_push import AppPush
 from shipmill.domain.release.changelog import Changelog, notes
 from shipmill.domain.release.fragments import Fragment, entries

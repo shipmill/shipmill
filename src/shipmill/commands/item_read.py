@@ -12,7 +12,7 @@ import json
 import os
 import sys
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Self
 
@@ -314,7 +314,8 @@ def triage_rules(
             table = role_table.table((str(r.name), [str(f) for f in r.fillers]) for r in resolved)
         except ShipmillError as error:
             raise ShipmillError(f"the triage rules' roles: {error}") from error
-        setup = settings.triage.setup(repo, login_of(settings, top, repo, cache, fresh), table)
+        bot = login_of(settings, top, repo, cache, fresh)
+        setup = settings.triage.setup(repo, bot, table)
         land = settings.land
         if land is not None:
             # D-211: the hold read is live under --fresh, else the kept listing's hold issues
@@ -443,8 +444,9 @@ def live(reading: Sources, settings: ReadSettings, top: Path, ref: ItemRef, clai
     and its drill read again, the open set within `cache_days` and the hold live, through the
     checkout's item cache, so the rows and the listing it read are written to it. It lists no other
     repo the drill reaches, as S-161-40's debugging read does. claim: another holder's live claim on
-    ref, which holds its start by the claim clause"""
-    with opened(reading, settings, top, ref, True) as found:
+    ref, which holds its start by the claim clause. The session that asks has a person at it, so an outsider's issue
+    reads as triage places it (D-16)"""
+    with opened(reading, replace(settings, triage=replace(settings.triage, headless=False)), top, ref, True) as found:
         cache = found.cache
         source: ItemStore = cache
         return answer(

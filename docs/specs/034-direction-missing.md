@@ -106,7 +106,7 @@ imports them, as it imports `UPGRADE_LABEL`, and:
   --state all`) only while a direction issue is open
 
 Since the App or a trusted person authors the issue, `--trusted-only` already reads it as
-trusted (D-16), with no extension of D-30, which covers only issues the release workflow
+trusted (D-16), with no row in the table of D-267, which covers only issues shipmill's workflows
 authors as `github-actions[bot]`. A labelled, marked issue by anyone else is no direction
 issue, and with `--trusted-only` stays UNTRUSTED.
 
@@ -226,7 +226,7 @@ row shows and no issue is read.
 - D-16: only a trusted author's direction issue counts, and the fix holds no issue text
 - D-98 (supersedes D-19): a person's action in the watch that no agent can take, as `GATE_NO_APP`
 - D-21: the question goes through the needs-decision protocol, and the answer reads DECIDED
-- D-30: covers only the release workflow's upgrade issues; the direction issue needs no extension of it
+- D-267: covers only the issues shipmill's workflows open; the direction issue needs no row of it
 - D-34: a repo with `[agents]` keeps its direction in `docs/product.md`, and only the maintainer changes it
 
 ## Issues

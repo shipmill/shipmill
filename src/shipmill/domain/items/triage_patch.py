@@ -13,6 +13,7 @@ from typing import Any
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import CHECK_WAITS_UNTIL, HELD_HEAD, NAMED_NUMBER, WINDOW_UNTIL
+from shipmill.domain.items import label
 from shipmill.domain.items.item_rules import (
     DECIDED_LABEL,
     STATE_ROWS,
@@ -53,8 +54,9 @@ KEPT = ("links", "due", "updated", "base", "flight")
 
 
 # S-130-11, S-130-9, S-165-14: the inputs name it, so readings kept before start records, before
-# flight, or before a decision note accepted a self-found issue (D-262), are read again
-START_READ = 3
+# flight, before a decision note accepted a self-found issue (D-262), or before an issue was read by
+# its kind (#4027), are read again
+START_READ = 4
 
 
 RECONCILE = dt.timedelta(hours=24)  # a reading this old or older is read in full again
@@ -173,6 +175,7 @@ class Given:
     stable_tags: str
     parked_days: int
     self_found_since: dt.date | None
+    incident: str = label.INCIDENT
 
 
 def inputs_of(data: dict[str, Any], stable_tag: Callable[[str], bool], given: Given, direction: str | None) -> str:
@@ -196,6 +199,8 @@ def inputs_of(data: dict[str, Any], stable_tag: Callable[[str], bool], given: Gi
     }
     if given.self_found_since is not None:  # spec 165: only where set, so no other digest moves
         read["self_found"] = given.self_found_since.isoformat()
+    if given.incident != label.INCIDENT:  # #4027: only where set, as above
+        read["incident"] = given.incident
     return hashlib.sha256(json.dumps(read, sort_keys=True).encode()).hexdigest()[:16]
 
 

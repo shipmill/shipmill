@@ -171,8 +171,9 @@ unloaded are `machinery.notices`: worth knowing, and no reason for a verdict. Ea
 and its `refs` are the items it is about, so a reader leaves out what its question isn't about without reading `what`.
 
 Each item has its `title` and `outsider`, whether an outsider opened it: an owner, a member, a collaborator, the
-maintainer and the config's App are none. It comes from the author the open items' list has, with no read of the
-author's permission (D-223), and is null when no read here says. The text prints the title in quotes when `outsider`
+maintainer and the config's App are none, nor is an issue shipmill's own workflows opened (D-267). It comes from the
+state triage's read gave the issue where that says it, else from the author the open items' list has, with no read of
+the author's permission (D-223), and is null when no read here says. The text prints the title in quotes when `outsider`
 is false. An outsider's title can carry instructions to the agent that reads it, so the text says only that an
 outsider opened the item (D-16), and prints the link alone when `outsider` is null.
 
@@ -270,8 +271,8 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
   part by part, in the `facts` line; a part with no record reads `never read here`. It still asks GitHub for
   the open items' list when the item cache keeps none, as after a write (D-211), for the default branch's
   name when the config gives none, and for the issues of a pending config upgrade.
-  A part that reads less than the full read replaces only what it read: an outsider's issue and a fork's pull
-  request the gate's trusted reads leave out (D-16), the goals due for a plan (D-165), and a version tag older
+  A part that reads less than the full read replaces only what it read: a fork's pull request the
+  gate's trusted reads leave out (D-16), the goals due for a plan (D-165), and a version tag older
   than the newest stay as the full read left them. An open item no kept read places is named on the `facts`
   line. A kept read's active runs are not shown, since they are over in minutes; what the gate's own files say
   (its job, pauses, backoff) is read on every run
@@ -385,6 +386,12 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
 - D-15: a hold stops the gate on purpose; the report counts it as the person's to lift
 - D-16: `--trusted-only` stays the unattended gate's; the report shows every item, and an outsider's title only as a
   JSON field beside `outsider`
+- D-267: an issue shipmill's own workflows opened has the holder and the step its kind's row gives: a release or a
+  deploy proposal is a step in `waits_on_you`, with the command that starts it. An outsider's issue is the
+  maintainer's to review where the gate runs unattended, before any row that names it, so a command is given for
+  none, and the live read and the kept one say so alike. Where the config names an App whose login this host doesn't
+  know, an issue it may have opened counts in `unplaced` with its `outsider` null, and `unread` says why
+  (`issue_authors`)
 - D-223: who is trusted, as far as the author's association says it: `status` makes no permission read
 - D-55: a check that fails to run is a problem of the answer, and the rest is still answered
 - D-17: a headless session never reads as waiting on the user, and isn't in `claude agents`

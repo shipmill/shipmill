@@ -224,7 +224,7 @@ def releases(found: str) -> list[str]:
 
 def left(unread: Sequence[Gap]) -> list[str]:
     """The parts no read covers: one read on every run that needs it is unread because that read failed"""
-    each_run = (GapPart.OPEN_ITEMS, GapPart.DIRECTION)
+    each_run = (GapPart.OPEN_ITEMS, GapPart.DIRECTION, GapPart.ISSUE_AUTHORS)
     failed = [gap.what for gap in unread if gap.part in each_run]
     never = [gap.what for gap in unread if gap.part not in each_run]
     return [

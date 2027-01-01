@@ -4,6 +4,7 @@ import datetime as dt
 from dataclasses import dataclass, replace
 
 from shipmill.domain.author import Association, Author
+from shipmill.domain.items.issue_origin import body_marks
 from shipmill.domain.items.item import ItemFacts, Remark, TextFacts
 from shipmill.domain.items.item_text import own_text, same_login, text_asks, text_marks
 from shipmill.domain.items.kind import Kind
@@ -55,8 +56,7 @@ class Thread:
     def facts(self, app: str | None = None) -> ItemFacts:
         """The item as a rule over facts reads it: its body and its comments, as `remarks` gives them"""
         opened, (owner, name) = self.opened, self.ref.repo.split("/")
-        marks, malformed = text_marks(opened.body, opened.author, opened.at, (owner, name), app)
-        own = own_text(opened.body, opened.author, app)
+        own, marks, malformed = body_marks(opened.body, opened.author, self.labels, opened.at, (owner, name), app)
         body = TextFacts(CommentRef(None), opened.author, opened.at, opened.edited, own, marks, malformed)
         said = self.remarks(app)
         return ItemFacts(

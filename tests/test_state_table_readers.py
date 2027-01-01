@@ -222,6 +222,7 @@ def every_state() -> str:
         *("NEEDS_PR", "AGENT_DRAFT", "IN_PROGRESS", "AGENT_DRAFT_HELD", "WITH_PERSON", "BLOCKED"),
         *("TRIAGED", "POSTPONED", "UPSTREAM_UNOWNED", "UPSTREAM", "NEEDS_DECISION", "UNTRUSTED"),
         *("MARKER_MALFORMED", "UNREAD", "LEGACY"),  # spec 160's, numbered after main's 36
+        *("PROPOSED", "INCIDENT", "AUTHOR_UNKNOWN"),  # #4027's
     ]
     named = [(n, s) for n, s in enumerate(order, start=1) if s is not None]
     assert sorted(s for _, s in named) == sorted(item_rules.STATE_ROWS)
@@ -262,6 +263,6 @@ def test_s127_6_tier_4_and_tier_6_print_the_same_rows_as_before(ws: ModuleType) 
     ]
     issues_open = next(r for r in rows if r.state == "ISSUES_OPEN")
     assert issues_open.detail == (
-        "AGENT_DRAFT #26; AGENT_DRAFT_HELD #28; BLOCKED #30; IN_PROGRESS #27; POSTPONED #32; TRIAGED #31;"
-        " UPSTREAM #34; UPSTREAM_UNOWNED #33; WITH_PERSON #29 (@ana)"
+        "AGENT_DRAFT #26; AGENT_DRAFT_HELD #28; AUTHOR_UNKNOWN #42; BLOCKED #30; INCIDENT #41; IN_PROGRESS #27;"
+        " POSTPONED #32; PROPOSED #40; TRIAGED #31; UPSTREAM #34; UPSTREAM_UNOWNED #33; WITH_PERSON #29 (@ana)"
     )

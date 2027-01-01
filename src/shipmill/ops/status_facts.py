@@ -105,6 +105,7 @@ class Shown:
     parts: tuple[Part, ...]
     unplaced: tuple[int, ...] = ()
     goals_at: dt.datetime | None = None  # #3993: when the goals' report its rows give was read
+    trusted_only: bool = False  # #4027: the issues' read gives each outsider's as UNTRUSTED
 
     @property
     def partial(self) -> bool:
@@ -332,13 +333,6 @@ def placed_issues(
     return put(put(rows, {ISSUES}, [*acted, *unsplit]), {HELD_ISSUES}, held), found
 
 
-def trusted_over(read: Sequence[TriageRow], before: Sequence[TriageRow]) -> tuple[TriageRow, ...]:
-    """The gate's readings, an outsider's issue as the full read placed it: an unattended gate reads one
-    UNTRUSTED and nothing else (D-16), which says nothing of where it stands"""
-    known = {i.number: i for i in before}
-    return tuple(known.get(i.number, i) if i.state == UNTRUSTED else i for i in read)
-
-
 def asked_over(
     issues: Sequence[TriageRow], walked: Sequence[WatchRow], trusted: Collection[int], listed: Open | None
 ) -> tuple[TriageRow, ...]:
@@ -427,7 +421,7 @@ def together(repo: str, kept: Kept, tag: str | None = None) -> Shown:
     if readings is not None:  # with no full read, always so (`Kept.answers`)
         placed_now = {i.number for i in readings.issues}  # one reopened since is an open issue again
         closed = (i for i in before if of_closed(i) and i.number not in placed_now)
-        issues, issues_at = (*trusted_over(readings.issues, before), *closed), readings.at
+        issues, issues_at = (*readings.issues, *closed), readings.at
     if 4 in tiers and newer(walk, issues_at) is not None:
         read = () if kept.readings is None else kept.readings.issues
         trusted = {i.number for i in read if i.state != UNTRUSTED}
@@ -457,7 +451,7 @@ def together(repo: str, kept: Kept, tag: str | None = None) -> Shown:
         numbers = sorted(listed.requests, reverse=True)
         items = listed.listing.items
         pulls = tuple(pull_of(items[n], listed.pulls.get(n), before_pulls.get(n), full) for n in numbers)
-        seen = {i.number for i in issues if i.state != UNTRUSTED} | {*before_pulls} | requests_in(rows)
+        seen = {i.number for i in issues} | {*before_pulls} | requests_in(rows)
         seen |= {n for row in rows if row.state in (HOLD, "UPGRADE_PENDING") for n in items if row.subject == f"#{n}"}
         unplaced = tuple(sorted(n for n in items if n not in seen))
     parts = [
@@ -469,4 +463,5 @@ def together(repo: str, kept: Kept, tag: str | None = None) -> Shown:
     ]
     people = None if report is None else report.people
     goals_at = full if goals is None else goals.at
-    return Shown(tuple(rows), tuple(issues), pulls, people, tuple(parts), unplaced, goals_at)
+    told = readings is not None and readings.trusted_only
+    return Shown(tuple(rows), tuple(issues), pulls, people, tuple(parts), unplaced, goals_at, told)

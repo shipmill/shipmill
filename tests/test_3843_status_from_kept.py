@@ -390,16 +390,13 @@ def test_3843_newer_triage_readings_place_the_issues_and_keep_the_closed_ones() 
     assert UNSPLIT in shown.rows  # a spec nobody split is no issue's row, so the readings leave it (#3818's `spec`)
 
 
-def test_3843_an_outsiders_issue_stays_as_the_full_read_placed_it() -> None:
-    """D-16: a headless gate reads it UNTRUSTED, which says nothing of what it waits on"""
+def test_3843_an_outsiders_issue_reads_as_the_gate_reads_it() -> None:
+    """D-267: UNTRUSTED is the one answer where the gate runs unattended, whatever an older full read made of it"""
     readings = IssueReadings(NOW + HOUR, (issue(4, "UNTRUSTED"), issue(5, "UNTRUSTED"), issue(30, "UNTRUSTED")))
     kept = Kept(REPORT_READ, readings=readings, open=opened(NOW + HOUR, *EVERY, listed(30)))
     shown = together(REPO, kept)
-    assert [(i.number, i.state) for i in shown.issues][:2] == [(4, "NEW"), (5, "NEEDS_DECISION")]
-    assert row(shown, "NEEDS_DECISION").named == (5, 13) and "NEW #4" in " ".join(
-        r.detail for r in shown.rows if r.spec == ""
-    )
-    assert 30 in shown.unplaced  # no read says where it stands
+    assert [i.state for i in shown.issues if i.number in (4, 5, 30)] == ["UNTRUSTED"] * 3
+    assert 5 not in row(shown, "NEEDS_DECISION").named and 30 not in shown.unplaced
 
 
 def test_3843_a_forks_pull_request_stays_where_the_walk_leaves_it_out() -> None:

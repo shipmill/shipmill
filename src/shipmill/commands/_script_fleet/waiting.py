@@ -12,8 +12,9 @@ from shipmill.commands._script_fleet.rows import Row
 from shipmill.commands._script_fleet.steps import GRAPHQL, INTAKE, ROLES, TRIAGE, StepFailed, decoded
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.grammar import DATE
-from shipmill.domain.items import item_rules, item_text, label_registry, triage_text
+from shipmill.domain.items import issue_origin, item_rules, item_text, label_registry, triage_text
 from shipmill.domain.items.answers import Maintainers
+from shipmill.domain.items.label import INCIDENT
 from shipmill.domain.marks import plan_marks, question_family
 
 
@@ -233,17 +234,20 @@ def nodes(found: Mapping[str, Any], key: str, where: str) -> list[dict[str, Any]
     return listed
 
 
-def trusted_item(node: Mapping[str, Any], bot_login: str | None) -> bool:
-    """The watch's trust (D-16, D-30): an item an OWNER, MEMBER, or COLLABORATOR opened, or the --bot-login,
-    or the release workflow's own upgrade issue; nobody else's is on the queue"""
-    if item_text.trusted(item_text.login(node["author"]), str(node["authorAssociation"]), bot_login):
-        return True
-    author = node.get("author")
-    if node["__typename"] != "Issue" or not author:
-        return False
-    if not triage_text.workflow_opener(item_text.login(author), author.get("__typename") == "Bot"):
-        return False
-    return triage_text.workflow_upgrade(item_text.login(author), True, item_text.issue_labels(node), node["body"])
+def trusted_item(node: Mapping[str, Any], bot_login: str | None, incident: str = INCIDENT) -> bool:
+    """Whether an item is no outsider's (issue_origin.origin, D-267): only such a one is on the queue, which lists
+    what waits on the maintainer. The workflows' Bot's issue of a kind of KINDS is one; its pull request, of no
+    kind, is not. incident: the repository's [operate] incident_label"""
+    author = node["author"]
+    bot = (author or {}).get("__typename") == "Bot"
+    wrote = issue_origin.Wrote(item_text.login(author), str(node["authorAssociation"]), bot)
+
+    def said() -> issue_origin.Opened:
+        if node["__typename"] != "Issue":
+            return issue_origin.Opened((), ())
+        return triage_text.opened(item_text.issue_labels(node), node["body"] or "")
+
+    return issue_origin.origin(wrote, said, bot_login, incident).origin is not issue_origin.WrittenBy.OUTSIDER
 
 
 def labelled_since(node: Mapping[str, Any], label: str, where: str) -> dt.datetime | None:
@@ -287,6 +291,7 @@ def queue_item(
     bot_login: str | None,
     given: dt.datetime | None = None,
     maintainers: Maintainers = None,
+    incident: str = INCIDENT,
 ) -> Item | None:
     """The row for one item as GitHub has it now, or None: closed (open, for NO_REASON), untrusted
     (S-069-9), its label gone, or its question answered since the watch read it (S-069-1). given is the time
@@ -297,7 +302,9 @@ def queue_item(
     if missing or node.get("__typename") not in ("Issue", "PullRequest"):
         raise StepFailed(GRAPHQL, f"error: {where}: not an issue or pull request with {missing or ITEM_KEYS}")
     labels = {str(label["name"]) for label in nodes(node, "labels", where)}
-    if node["state"] != ("CLOSED" if kind is Kind.NO_REASON else "OPEN") or not trusted_item(node, bot_login):
+    if node["state"] != ("CLOSED" if kind is Kind.NO_REASON else "OPEN"):
+        return None
+    if not trusted_item(node, bot_login, incident):
         return None
     since = item_text.timestamp(str(node["createdAt"]))
     match kind:

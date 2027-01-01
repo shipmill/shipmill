@@ -295,7 +295,10 @@ agent-modes.md's Next, for headless mode only):
 
 - An issue is trusted when its author's `author_association` is OWNER, MEMBER, or
   COLLABORATOR, or its author is the `--bot-login` (the App files build issues and flake
-  issues). With `--trusted-only`, `triage_state.py` reports any other open issue as
+  issues). An issue shipmill's own workflows opened as `github-actions[bot]` reads as the row
+  of its kind says, by its label and its opening pair (D-267): any session takes up a config
+  upgrade, no session a release or a deploy proposal, and triage leaves an incident to the
+  gate's own row. With `--trusted-only`, `triage_state.py` reports any other open issue as
   `UNTRUSTED`, which isn't an action state, whatever it would read otherwise
 - A pull request is trusted when its head is in the repo itself (`isCrossRepository` is
   false): only people and Apps with push access can put a branch there. With

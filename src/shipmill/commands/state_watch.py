@@ -25,7 +25,7 @@ import sys
 import traceback
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -708,12 +708,9 @@ def operations_rows(w: Watch, settings: Settings, held: bool) -> list[WatchRow]:
     for env in envs:
         row = watch_operate.unhealthy_row(env.name, current[env.name], w.now) if env.name in current else None
         rows += [] if row is None else [row]
-    issues = watch_operate.proposal_issues(
-        fetch_issues(w.repo, "--label", watch_operate.PROPOSAL_LABEL),
-        lambda: fetch_issues(w.repo, "--search", watch_operate.PROPOSAL_SEARCH),
-    )
+    issues = fetch_issues(w.repo, "--label", watch_operate.PROPOSAL_LABEL)
     named = caller[0] if caller else "operate.yml"
-    proposals = watch_operate.proposal_rows(issues, named, held, w.repo, proposal_pair)
+    proposals = watch_operate.proposal_rows(issues, named, held, w.repo, proposal_pair, w.asked.bot_login)
     rows += proposals
     idle = watch_operate.operate_idle(caller, runs, w.now)
     command, fix = watch_operate.operate_start(caller, w.repo, w.root)
@@ -878,6 +875,8 @@ def triage_asked(
     setup = TriageSettings.of(w.settings).setup(
         w.repo, w.asked.bot_login, w.asked.roles, trusted_only=w.asked.trusted_only, standing=standing
     )
+    if w.asked.incident_label is not None:  # the fleet's --incident-label over the config's
+        setup = replace(setup, incident=w.asked.incident_label)
     return TriageAsked(w.repo, setup, roles=w.asked.role, wip=wip, labels=tuple(labels), patch=patch, keep_facts=False)
 
 

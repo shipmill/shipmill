@@ -68,8 +68,8 @@ SCHEMA = 30
 # row of another version is read again, the file kept for the version that wrote it; 2 pages an
 # issue's blockedBy and subIssues past 50 and counts its children from totalCount (#3173);
 # 3 pages an issue's timelineItems past 50 (#3344); 4 counts an issue's waits-on comments among what it
-# waits on, whatever its labels (D-242)
-EXTRACTION = 4
+# waits on, whatever its labels (D-242); 5 keeps the opening pairs of an issue the workflows' Bot opened (#4027)
+EXTRACTION = 5
 
 
 # D-211: the shape of a kept listing's record, part of its key; 2 has when a pull request was opened and

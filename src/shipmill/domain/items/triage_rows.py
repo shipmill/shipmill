@@ -15,6 +15,7 @@ from shipmill.domain.items.item_rules import (
     DECISION_LABEL,
     HOLD_AGE,
     HOLD_CLOSED,
+    NO_LINKS,
     STATE_ROWS,
     STATES,
     Cycle,
@@ -174,9 +175,14 @@ class OpenRead:
         setup, facts = self.setup, self.facts[issue["number"]]
         bot, home = setup.bot_login, setup.home
         if facts is None:
-            verdict = gated(issue, bot, setup.trusted_only, home, maintainers)
+            verdict = gated(issue, bot, setup.trusted_only, home, maintainers, setup.incident, setup.app_unread)
             return owned_upstream(verdict, issue, self.repo, home, bot)
-        return owned_rule(gate_rule(facts, bot, setup.trusted_only, home, maintainers), facts, home, bot)
+        return owned_rule(
+            gate_rule(facts, bot, setup.trusted_only, home, maintainers, setup.incident, setup.app_unread),
+            facts,
+            home,
+            bot,
+        )
 
 
 @dataclass(frozen=True)
@@ -231,7 +237,7 @@ class OpenRules:
         self.read, self.vetoes, self.opportunities = read, vetoes, opportunities
         setup, issues, repo = read.setup, read.issues, read.repo
         self.gates = gates
-        untrusted = {n for n, verdict in gates.items() if verdict is not None and verdict[0] == "UNTRUSTED"}
+        untrusted = {n for n, verdict in gates.items() if verdict is not None and verdict[0] in NO_LINKS}
         self.loops = cycles_facts(issues, repo, untrusted, read.items, setup.bot_login)
         self.windows = window_notes(vetoes)
         self.grouped = grouped_in_facts(issues, repo, read.items)  # #1643: the requests open opportunities name
