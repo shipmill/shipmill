@@ -13,7 +13,9 @@ from shipmill.domain.release.changelog import fragment_entries
 from shipmill.domain.release.changelog_guard import (
     Changes,
     breaking_problems,
+    fragment_mentions,
     heading_problems,
+    is_test_file,
     moved,
     released_removals,
     unreleased_range,
@@ -30,6 +32,8 @@ README = "README.md"
 SUFFIX = ".md"
 BRANCH_FRAGMENT = re.compile(r"^\d+-[A-Za-z0-9._-]+$")
 """A branch's last part that names a fragment"""
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+"""git's empty tree: what changed in a folder since it is every file the folder holds"""
 
 
 class Changelog(Protocol):
@@ -94,6 +98,20 @@ def fragment_to_write(branch: str, folder: str) -> str:
     return f"{folder}/{last if BRANCH_FRAGMENT.match(last) else '<issue>-<slug>'}{SUFFIX}"
 
 
+def tests_naming_fragments(log: Changelog, folder: str, base: str) -> list[str]:
+    """A line for each fragment path a test file added or changed since base names, the fragment being in the
+    tree (#3962): the stable release folds the fragments before its CI runs, so the test fails only there"""
+    in_tree = sorted(
+        path
+        for path in log.changed_in(folder, EMPTY_TREE)
+        if "/" not in path.removeprefix(f"{folder}/") and path.endswith(SUFFIX) and path != f"{folder}/{README}"
+    )
+    if not in_tree:
+        return []
+    tests = {p: text for p, text in log.changed_in(".", base).items() if is_test_file(p) and p not in in_tree}
+    return [line for path, text in sorted(tests.items()) for line in fragment_mentions(path, text, in_tree, folder)]
+
+
 def check(log: Changelog, base: str, *, allow_released_edits: bool = False) -> Guarded:
     """Each problem of what changed since base, or one line saying there is none"""
     lines = log.lines()
@@ -124,6 +142,7 @@ def check(log: Changelog, base: str, *, allow_released_edits: bool = False) -> G
         fragments = {p: text for p, text in log.changed_in(folder, base).items() if p != f"{folder}/{README}"}
         for path, text in fragments.items():
             found += fragment_problems(path, text, folder, config.style, majors)
+        found += tests_naming_fragments(log, folder, base)
         clean = (
             f"ok: no entry added under Unreleased; {len(fragments)} fragment(s) added or changed in {folder},"
             " each reads"

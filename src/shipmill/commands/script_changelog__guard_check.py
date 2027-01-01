@@ -16,8 +16,9 @@ ABOUT = (
     "Exit 1 if lines added or removed since REF fall outside Unreleased, or if Unreleased has a bullet with no"
     " ### heading or the same ### heading twice. When .github/shipmill.toml sets [changelog] fragments, also on a"
     " line added under Unreleased (the entry goes in a fragment) and on a fragment added or changed since REF that"
-    ' fails to read. When [bump] from = "headings" sets a major list, also on an entry whose text starts with'
-    " Breaking under a ### heading major doesn't list. Exit 2 on bad input."
+    " fails to read, and on a test file added or changed since REF that names a fragment in the tree, since the"
+    ' stable release folds the fragments before its CI runs. When [bump] from = "headings" sets a major list,'
+    " also on an entry whose text starts with Breaking under a ### heading major doesn't list. Exit 2 on bad input."
 )
 
 
