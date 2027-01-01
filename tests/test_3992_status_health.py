@@ -34,7 +34,7 @@ from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.domain.items.verdict import BaseHead
 from shipmill.host.disk import mounts
 from shipmill.ops.status_facts import pull_of
-from shipmill.ops.status_report import GoalSeen, Issue, Row, report
+from shipmill.ops.status_report import GOAL_BY_HAND, GoalSeen, Issue, Row, report
 from shipmill.policy.agents import Login
 from shipmill.store.cache import Cache, NoReads
 from shipmill.store.codec import encode, listing_of, listing_record
@@ -380,3 +380,12 @@ def test_s009_50_a_reason_goes_with_nobody_alone(by: TakenBy, why: str | None) -
 
 def test_s009_49_the_parts_a_section_needs() -> None:
     assert status.Needs(Section.DEFAULT_BRANCH).unread(("goals and plans", LIST)) == (LIST,)
+
+
+def test_s009_50_a_kept_goal_found_overdue_since_says_why_nobody_takes_its_review_and_the_goal_it_serves() -> None:
+    """Beside #3993: the review a passed date asks for has the same why and goal a listed one has"""
+    rows = (Row("GOALS", REPO, "G-1 no measure, written", False), Row("PLANS", REPO, "PLAN_DUE G-1", True))
+    seen = (GoalSeen("G-1", "a repository runs the loop", "2026-10-06"),)
+    (work,) = report(facts(*rows, goals=seen, goals_read=NOW - dt.timedelta(days=2))).next.items
+    assert (work.title, work.taken_by) == ("G-1 is past its date: review it", TakenBy.NOBODY)
+    assert (work.why, work.serves) == (GOAL_BY_HAND, ("G-1",))
