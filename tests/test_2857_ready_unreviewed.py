@@ -129,6 +129,15 @@ def test_2857_a_persons_pr_needs_no_record_and_its_reviews_are_not_read(tmp_path
     assert [c[1:3] for c in gh.calls] == [["pr", "view"]]  # one read: the pull request itself
 
 
+def test_3956_the_watch_owes_the_review_the_gate_owes_on_a_persons_pr_a_session_pushed_to(tmp_path: Path) -> None:
+    """D-239: the watch reads the gate's own review step, so a Dependabot pull request a session pushed a
+    commit to reads UNREVIEWED here as `script pr-gate` reads it (#3956), not TO_MERGE"""
+    pushed = viewed(author="app/dependabot", body="Bumps urllib3 from 2.2.1 to 2.2.2.")
+    pushed["commits"] = [{"messageHeadline": "Fix the tests", "messageBody": f"Shipmill-Session: {AUTHOR}"}]
+    gh = Gh({5: pushed}, {5: []})
+    assert state_watch.review_owed(5, REPO, BOT, str(tmp_path), execute=gh).startswith("no review of aaaaaaa")
+
+
 def test_2857_the_review_step_the_gate_and_the_watch_share_owes_nothing_for_a_persons_or_docs_alone() -> None:
     """`ops.gate_review.owed`, which `script pr-gate`'s review and `state_watch.review_owed` both ask: a
     person's reads neither its files nor its reviews, documentation alone reads no review, else the head's"""

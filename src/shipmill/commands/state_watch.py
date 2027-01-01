@@ -108,7 +108,7 @@ from shipmill.domain.release.version import Version
 from shipmill.forge import gh_call, permission, watch_reads
 from shipmill.forge.gate_files import added_specs
 from shipmill.forge.gate_gh import EXECUTE, Execute
-from shipmill.forge.gate_pulls import author_of, docs_only, fetch, pull_commits, reviews_of
+from shipmill.forge.gate_pulls import author_of, docs_only, fetch, listed_messages, pull_commits, reviews_of
 from shipmill.forge.pinned_cli import no_version, pinned, unserved
 from shipmill.forge.precheck import gh_transport
 from shipmill.forge.repo_gh import RepoGh
@@ -1018,7 +1018,8 @@ def review_owed(
         marked = item_text.by_agent(str(data.get("body") or ""))
         agent = review_rules.by_agent(author_of(data.get("author") or {}), bot_login, marked)
         docs = functools.partial(docs_only, data, number, repo)
-        return review_rules.owed(agent, docs, at_head, functools.partial(reviews_of, number, repo))
+        pushed = functools.partial(review_rules.pushed_by_session, listed_messages(data), commits)
+        return review_rules.owed(agent, docs, at_head, functools.partial(reviews_of, number, repo), pushed)
     finally:
         if token is not None:
             EXECUTE.reset(token)

@@ -32,7 +32,7 @@ from shipmill.domain.reference import ItemRef
 from shipmill.forge import goal_reads
 from shipmill.forge.gate_files import added_specs
 from shipmill.forge.gate_gh import EXECUTE, Execute
-from shipmill.forge.gate_pulls import author_of, docs_only, fetch, pull_commits, reviews_of
+from shipmill.forge.gate_pulls import author_of, docs_only, fetch, listed_messages, pull_commits, reviews_of
 from shipmill.forge.graphql_pages import Runner
 from shipmill.host import checkout
 from shipmill.host.merge_base import Bases
@@ -134,7 +134,8 @@ def review_owed(ref: ItemRef, bot_login: str | None, top: Path, execute: Execute
         marked = item_text.by_agent(str(data.get("body") or ""))
         agent = gate_review.by_agent(author_of(data.get("author") or {}), bot_login, marked)
         docs = functools.partial(docs_only, data, number, repo)
-        return gate_review.owed(agent, docs, at_head, functools.partial(reviews_of, number, repo))
+        pushed = functools.partial(gate_review.pushed_by_session, listed_messages(data), commits)
+        return gate_review.owed(agent, docs, at_head, functools.partial(reviews_of, number, repo), pushed)
     finally:
         if token is not None:
             EXECUTE.reset(token)

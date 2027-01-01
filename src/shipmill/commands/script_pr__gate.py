@@ -58,6 +58,7 @@ from shipmill.forge.gate_pulls import (
     docs_only,
     fetch,
     labels_of,
+    listed_messages,
     pull_commits,
     reviews_of,
 )
@@ -741,8 +742,7 @@ class Pull:
         too (gate_review.owed, #2857). Only the review widens: the plan and files checks stay an agent's"""
         docs = functools.partial(docs_only, self.data, self.number, self.repo)
         reviews = functools.partial(reviews_of, self.number, self.repo)
-        listed = tuple(listed_message(commit) for commit in self.data.get("commits") or ())
-        pushed = functools.partial(gate_review.pushed_by_session, listed, self.commits)
+        pushed = functools.partial(gate_review.pushed_by_session, listed_messages(self.data), self.commits)
         return gate_review.owed(self.agent, docs, self.at_head(), reviews, pushed)
 
     def unreviewed(self, approvals: bool = True) -> str:
@@ -764,11 +764,6 @@ class Pull:
     def commits(self) -> tuple[PullCommit, ...]:
         """Its commits list, read once for its head in the run (S-118-15)"""
         return once(self.run.commits, (self.number, self.head), lambda: pull_commits(self.number, self.repo))
-
-
-def listed_message(commit: dict[str, Any]) -> str:
-    """A commit's message as `gh pr view --json commits` prints it, its headline and its body"""
-    return f"{commit.get('messageHeadline') or ''}\n\n{commit.get('messageBody') or ''}"
 
 
 def asks(gate: Gate) -> bool:

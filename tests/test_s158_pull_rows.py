@@ -516,14 +516,18 @@ def test_2857_items_shows_review_read_is_the_watchs(tmp_path: Path) -> None:
     covers an older head, or is missing reads UNREVIEWED, one whose record names a writer at its head doesn't,
     and a person's reads none"""
     views = {n: unreviewed_case.viewed() for n in (7, 8, 9, 10)} | {4: unreviewed_case.viewed("amy", "By hand")}
+    # #3956: a person's pull request a session pushed a commit to owes the review, as the gate reads it
+    views[5] = unreviewed_case.viewed("amy", "By hand")
+    views[5]["commits"] = [{"messageHeadline": "Fix", "messageBody": f"Shipmill-Session: {unreviewed_case.AUTHOR}"}]
     records = {
         7: [unreviewed_case.record(writer=None)],
         8: [unreviewed_case.record(unreviewed_case.OLDER)],
         9: [],
         10: [unreviewed_case.record()],
+        5: [],
     }
     bot, repo = unreviewed_case.BOT, unreviewed_case.REPO
-    for number, owed in ((7, True), (8, True), (9, True), (10, False), (4, False)):
+    for number, owed in ((7, True), (8, True), (9, True), (10, False), (4, False), (5, True)):
         here = items_show.review_owed(ItemRef(repo, number), bot, tmp_path, unreviewed_case.Gh(views, records))
         watched = state_watch.review_owed(number, repo, bot, str(tmp_path), unreviewed_case.Gh(views, records))
         assert (bool(here), here) == (owed, watched), number
