@@ -242,8 +242,8 @@ class Work:
     def __post_init__(self) -> None:
         if (self.taken_by is TakenBy.NOBODY) is not bool(self.why):
             raise ValueError(f"work says why exactly when nobody takes it: {self.ref or self.title}, {self.why!r}")
-        if self.retry_on is AgainOn.MAINTAINER:
-            raise ValueError(f"an agent's work never waits for the maintainer's step: {self.ref}")
+        if self.retry_on in (AgainOn.MAINTAINER, AgainOn.PERSON):
+            raise ValueError(f"an agent's work never waits for a person's step: {self.ref}")
         if (self.retry_on is None) is not (self.retry_when is None):
             raise ValueError(f"work says in words exactly what it waits for: {self.ref}, {self.retry_when!r}")
         if self.retry_on is AgainOn.TIME and self.retry_at is None:

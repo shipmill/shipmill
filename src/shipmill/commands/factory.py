@@ -55,6 +55,7 @@ from shipmill.ops.host_checks import (
     shipmill_check,
     with_again,
 )
+from shipmill.policy.agents import MAINTAINER, Filler, Login
 from shipmill.policy.gate_job import CHECK_FAILURES, Gate, first_line
 from shipmill.policy.table import CONFIG_PATH
 from shipmill.store.gate_job import gate_of, with_tick
@@ -149,6 +150,15 @@ def config_of(top: Path) -> Config:
     return Config(text, policy.load(text, str(path)))
 
 
+def maintainers_of(config: Config, host: Host) -> tuple[Filler, ...]:
+    """#4028: who the maintainer is by the config, else by the gate's SHIPMILL_MAINTAINER. None where only the host's gh
+    login would say (S-036-4), which this check doesn't ask: a parked pull request then waits on the login it names"""
+    listed = None if config.agents is None else config.agents.roles.get(MAINTAINER)
+    if listed is not None and listed.fillers:
+        return listed.fillers
+    return (Login(host.maintainer),) if host.maintainer else ()
+
+
 def host_section(repo: str, top: Path, section: str, now: dt.datetime, host: Host) -> tuple[WatchRow, ...]:
     """One host section of `state watch`, reading nothing of the pipeline (S-044-5); the shipmill
     section counts every keyed install on the host in PLUGIN_SHADOWING, as status's read of it
@@ -183,7 +193,9 @@ def reads_of(
             return read
         kept = load_kept(state, repo, host.mounts)  # #4028: what the gate's items are, as kept here, no call to GitHub
         shown = status_facts.together(repo, kept) if kept.answers else None
-        placed = None if shown is None else status_facts.items_of(shown.rows, shown.issues, shown.pulls)
+        placed = None
+        if shown is not None:
+            placed = status_facts.items_of(shown.rows, shown.issues, shown.pulls, lambda: maintainers_of(found, host))
         return with_again(read, kept_items(state, repo, read.hands, kept.open, host.mounts), now, placed)
 
     def main() -> Main:

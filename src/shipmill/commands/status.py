@@ -951,7 +951,9 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
         opened = health or kept.open
         listed = {} if opened is None else opened.listing.items
         if state is not None and gate.hands:
-            placed = status_facts.items_of(found.rows, found.issues, found.pulls) if needs.pipeline else None
+            placed = None
+            if needs.pipeline:
+                placed = status_facts.items_of(found.rows, found.issues, found.pulls, lambda: maintainer_of(roles()))
             gate = with_again(gate, kept_items(state, repo, gate.hands, opened, host.mounts), now, placed)
         rows, failed = host_rows(repo, top, now, host, needs.host_sections)
         gate = dataclasses.replace(gate, sessions_error=failed.get("sessions"), shipmill_error=failed.get("shipmill"))

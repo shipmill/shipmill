@@ -20,9 +20,12 @@ from shipmill.domain.gate.credential_pause import CredentialPause as Pause
 from shipmill.domain.gate.gate_records import End, Hand, Handed, Head
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.status_report import Problem, ProblemKind, StatusVerdict
+from shipmill.domain.gate.taken_again import Again, AgainOn
+from shipmill.domain.gate.watch_row import made
+from shipmill.domain.items.item import MergeState
 from shipmill.domain.reference import ItemRef
 from shipmill.host.claude import credential_id, inspect
-from shipmill.ops.status_report import Row, report
+from shipmill.ops.status_report import Pull, Row, report
 from shipmill.store.credential_pauses import pause_path, save_pause
 from shipmill.store.gate_records import HANDED, save_handed
 
@@ -129,12 +132,17 @@ def test_s089_13_shipmill_status_prints_both_rows_with_the_pauses_fix() -> None:
     paused = Row("GATE_PAUSED", "auth", "until the token changes: its token was refused for session s0", False, fix="x")
     retry = Row("GATE_RETRY", "PRS_OPEN #3", "after 2026-11-25 07:00 UTC: 2 error ends in a row", False)
     waits = "the gate waits before it tries an item again: #3"
-    assert report(facts(paused, retry)).machinery.notices == (
+    until = dt.datetime(2026, 11, 25, 7, tzinfo=dt.UTC)
+    hand = {"PRS_OPEN #3": Again(AgainOn.TIME, until)}
+    replied = made("PRS_OPEN", REPO, "#3", "land it", named=(3,))
+    pulls = [Pull(3, False, MergeState.CLEAN, "main")]
+    assert report(facts(paused, retry, replied, gate=gate(again=hand), pulls=pulls)).machinery.notices == (
         Problem(ProblemKind.GATE_PAUSED, f"the gate starts no session for now: auth {paused.detail}", "x"),
         Problem(
             ProblemKind.RETRIED_ITEM,
             f"{waits} after 2026-11-25 07:00 UTC: 2 error ends in a row",
             refs=(ItemRef(REPO, 3),),
+            retry_at=until,
         ),
     )
 

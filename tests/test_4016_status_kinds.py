@@ -59,14 +59,14 @@ def test_s009_56_every_state_the_machinery_reports_has_a_kind_of_its_own() -> No
 @pytest.mark.parametrize(
     ("row", "kind", "refs", "what"),
     [
-        (about("GATE_IDLE", "PRS_OPEN #124"), ProblemKind.SET_ASIDE_ITEM, [124], "stopped handing out an item: #124 d"),
+        (about("GATE_IDLE", "PRS_OPEN #124"), ProblemKind.SET_ASIDE_ITEM, [124], "stopped handing out an item: #124"),
         (
             about("GATE_IDLE", "ISSUES VERIFY_DUE #7"),
             ProblemKind.SET_ASIDE_ITEM,
             [7],
-            "stopped handing out an item: #7 d",
+            "stopped handing out an item: #7",
         ),
-        (about("GATE_RETRY", "PRS_OPEN #3"), ProblemKind.RETRIED_ITEM, [3], "tries an item again: #3 d"),
+        (about("GATE_RETRY", "PRS_OPEN #3"), ProblemKind.RETRIED_ITEM, [3], "ended with an error on an item: #3"),
         (about("INCIDENT_OPEN", "#4"), ProblemKind.INCIDENT, [4], "#4"),
         (about("BOT_FAILED", REPO), ProblemKind.RELEASE, [], REPO),
     ],

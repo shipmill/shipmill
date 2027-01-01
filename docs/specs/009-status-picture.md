@@ -356,7 +356,8 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
   words but a pause's cause, which each pause writes first; an action or a cause without a place fails a test
 - S-009-63: when the gate takes an item again is one rule, which its walk hands by and `status` and `factory` print: at a
   time, once the item or the one it waits on changes, and not before its hold ends, once the maintainer answers or acts
-  when its row says it waits on them, or unknown. No reader says an item waits that the walk hands out then. Items taken again
+  when its row says it waits on them, once the person does whom its row names, or unknown. No reader says an item waits
+  that the walk hands out then, and nothing in the answer gives an item two waiters or two times. Items taken again
   at a time are one notice of kind `retried_item`, with the items in `refs`, the time of the first in `retry_at`, and both
   in one sentence without the log's line; those that wait for a change are one of kind `set_aside_item` with no time. An
   item with a row of its own keeps that notice. The same items give the same answer whether the last tick was `UNCHANGED`

@@ -190,7 +190,7 @@ DEFS: Mapping[str, Schema] = {
         serves=serves(SERVES),
         outsider=flag_or_null(OUTSIDER),
         retry_on=value_or_null(
-            [on for on in AgainOn if on is not AgainOn.MAINTAINER],  # its item is in waits_on_you, never here
+            [on for on in AgainOn if on not in (AgainOn.MAINTAINER, AgainOn.PERSON)],  # never in next
             "What the gate, which handed the item out before, waits for to take it again. now: nothing, its next walk"
             " takes it. time: the time in retry_at. change: a change on the item, or on the item it waits on,"
             " and no time does it, so taken_by is nobody. unknown: no read here says. taken_by is gate with every other"

@@ -22,6 +22,7 @@ class AgainOn(StrEnum):
     TIME = "time"  # at a known time, whatever happens on it
     CHANGE = "change"  # once it changes, or the item it waits on does, and at no time
     MAINTAINER = "maintainer"  # once the maintainer answers or acts: no hand says it, the item's row does
+    PERSON = "person"  # once the person its row parks it with does
     UNKNOWN = "unknown"  # no read here says
 
 
@@ -32,11 +33,14 @@ class Again:
     idle: bool = False  # a walk now finds its subject unchanged past its retry time (spec 061)
     waits: ItemRef | None = None  # the item the subject waits on (spec 092)
     held: dt.datetime | None = None  # the end of the hand's hold, before which a change alone frees nothing; None: past
+    who: str | None = None  # with PERSON alone: the logins its row names
 
     def __post_init__(self) -> None:
         if (self.at is not None) != (self.on is AgainOn.TIME):
             raise ValueError(f"a time goes with {AgainOn.TIME} alone, got {self.on} at {self.at}")
-        if self.held is not None and self.on in (AgainOn.NOW, AgainOn.MAINTAINER):
+        if (self.who is not None) != (self.on is AgainOn.PERSON):
+            raise ValueError(f"a name goes with {AgainOn.PERSON} alone, got {self.on} and {self.who}")
+        if self.held is not None and self.on in (AgainOn.NOW, AgainOn.MAINTAINER, AgainOn.PERSON):
             raise ValueError(f"a hand that holds its item is no {self.on}")
 
     @property
@@ -54,6 +58,8 @@ class Again:
                 return "on the next walk"
             case AgainOn.MAINTAINER:
                 return "once the maintainer answers or acts"
+            case AgainOn.PERSON:
+                return f"once {self.who} answers or acts"
             case AgainOn.CHANGE:
                 return f"once {what} changes" + ("" if since is None else f", but not before {since}")
             case AgainOn.UNKNOWN:

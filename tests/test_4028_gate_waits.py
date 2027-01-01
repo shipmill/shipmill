@@ -3,12 +3,14 @@ recorded. A wait for a retry is a notice with its items and its time, the same w
 next work and the last landed say their times"""
 
 import datetime as dt
+import re
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from shipmill.commands import factory
+from shipmill.commands.status import Config
 from shipmill.domain.gate.change_check import Pull as ChangedPull
 from shipmill.domain.gate.credential_pause import CAUSES, CredentialPause, holding
 from shipmill.domain.gate.gate_records import (
@@ -26,15 +28,17 @@ from shipmill.domain.gate.gate_records import (
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.hand_items import items_now
 from shipmill.domain.gate.host_pause import HOST_CAUSES, refused_until
-from shipmill.domain.gate.item_identity import item_key
+from shipmill.domain.gate.item_identity import hand_subject, item_key
 from shipmill.domain.gate.preflight_pause import ENDED, Preflight, PreflightPause
-from shipmill.domain.gate.status_report import Problem, ProblemKind, StatusVerdict, TakenBy, Work, WorkKind
+from shipmill.domain.gate.status_report import Problem, ProblemKind, Report, StatusVerdict, TakenBy, Work, WorkKind
 from shipmill.domain.gate.status_schema import schema
 from shipmill.domain.gate.taken_again import Again, AgainOn, KeptItems, hands_again
 from shipmill.domain.gate.tick_place import PAUSED, PLACES, TickPlace, pause_cause, place_of
 from shipmill.domain.gate.walk_records import Swept
 from shipmill.domain.gate.walked import Walked
 from shipmill.domain.gate.watch_row import WatchRow, made
+from shipmill.domain.gate.watch_waits import idle_rows, retry_rows
+from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.item import Rollup
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import NEEDS_DECISION, Labels
@@ -281,7 +285,7 @@ def test_s009_64_only_what_the_gate_takes_has_a_time() -> None:
         (TakenBy.GATE, AgainOn.TIME, None, "w", "at a time has it"),
         (TakenBy.GATE, AgainOn.NOW, NOW, "w", "waits to take again has a time"),
         (TakenBy.GATE, AgainOn.UNKNOWN, None, None, "in words"),
-        (TakenBy.GATE, AgainOn.MAINTAINER, None, "w", "never waits for the maintainer"),
+        (TakenBy.GATE, AgainOn.MAINTAINER, None, "w", "never waits for a person"),
     ):
         with pytest.raises(ValueError, match=match):
             replace(build, taken_by=taken, retry_on=on, retry_at=at, retry_when=when)
@@ -530,7 +534,7 @@ def test_s009_63_no_reader_says_an_item_waits_that_the_walk_hands_out(
         item = listed(8, updated, kind=kind, labels=labels)
         item = item if state is not None else replace(item, head=head.sha, rollup=Rollup.SUCCESS)
         triaged = [] if state is None else [triage_row(8, state, "agent")]
-        placed = items_now([row], triaged, [] if state is not None else [8], [8] if state is None else [])
+        placed = items_now([row], triaged, {8: True} if state is None else {}, lambda: ["roman"])
         agents = replace(gate().agents or cfg(), idle_days=days)
         read = with_again(gate(agents=agents, hands={key: had}), KeptItems(Listing({8: item}), now), now, placed)
         open_ = {"pulls": [OPEN_PULL]} if state is None else {"issues": [Issue(8, state)]}
@@ -545,23 +549,39 @@ def triage_row(number: int, state: str, holder: str, **changed: object) -> Triag
     return replace(TriageRow(number, state, "t", "", 6, 1, holder, None), **changed)  # type: ignore[arg-type]
 
 
+PARKED = made("PRS_PARKED", REPO, "WITH_PERSON #8 @rita", people=((8, ("@rita",)),))
+TO_MERGE = made("PRS_PARKED", REPO, "TO_MERGE #8", to_merge=(8,))
+QUESTION = made("NEEDS_DECISION", REPO, "#8", "answer", named=(8,))
+ON_RITA = Again(AgainOn.PERSON, who="@rita")
+
+
 def test_s009_63_an_items_row_says_whose_step_it_is() -> None:
     again = {KEY: timed(FIRST), "PRS_OPEN #8": timed(FIRST), "0123456789abcdef": timed(FIRST)}
     yours = Again(AgainOn.MAINTAINER)
-    parked = made("PRS_PARKED", REPO, "WITH_PERSON #8 @rita", people=((8, ("@rita",)),))
-    asked = made("NEEDS_DECISION", REPO, "#8", "answer", named=(8,))
-    for rows, issues, maintainers, found in (
-        ([], [], [], {}),  # nobody placed #5; #8 is open and no agent's row names it
-        ([asked], [], [], {"PRS_OPEN #8": yours}),
-        ([parked], [], [8], {"PRS_OPEN #8": yours}),
-        ([parked], [], [], {}),  # another person's
-        ([REPLIED, asked], [], [8], {"PRS_OPEN #8": timed(FIRST)}),  # the walk takes it by its row
-        ([], [triage_row(5, "NEEDS_DECISION", "maintainer")], [], {KEY: yours}),
-        ([], [triage_row(5, "NEEDS_PR", "agent")], [], {KEY: None}),  # its state changed: the walk takes it anew
+    for rows, issues, labelled, mine, found in (
+        ([], [], False, "roman", {}),  # nobody placed #5; #8 is open and no agent's row names it
+        ([QUESTION], [], False, "roman", {"PRS_OPEN #8": yours}),
+        ([TO_MERGE], [], False, "roman", {"PRS_OPEN #8": yours}),
+        ([PARKED], [], True, "Rita", {"PRS_OPEN #8": yours}),
+        ([PARKED], [], True, "roman", {"PRS_OPEN #8": ON_RITA}),  # labelled human, and another's
+        ([PARKED], [], False, "rita", {"PRS_OPEN #8": ON_RITA}),  # another role's
+        ([REPLIED], [], True, "roman", {"PRS_OPEN #8": timed(FIRST)}),  # the walk takes it by its row
+        ([], [triage_row(5, "NEEDS_DECISION", "maintainer")], False, "roman", {KEY: yours}),
+        ([], [triage_row(5, "NEEDS_PR", "agent")], False, "roman", {KEY: None}),  # its state changed: taken anew
     ):
-        kept = items_now(rows, issues, [8], maintainers).again(again)
+        kept = items_now(rows, issues, {8: labelled}, lambda mine=mine: [mine]).again(again)  # type: ignore[misc]
         want = {KEY: timed(FIRST), "0123456789abcdef": timed(FIRST), **found}
         assert kept == {k: a for k, a in want.items() if a is not None}, (rows, issues)
+    assert ON_RITA.said == "once @rita answers or acts"
+    with pytest.raises(ValueError, match="a name goes with"):
+        Again(AgainOn.PERSON)
+
+
+@pytest.mark.parametrize("login", ["", "rita"])
+def test_s009_63_factory_asks_github_for_no_maintainer(login: str) -> None:
+    """The config or the gate's own name says; else the parked pull request's login stands for itself"""
+    found = factory.maintainers_of(Config(None, None), factory.Host(maintainer=login))
+    assert [str(m).removeprefix("@") for m in found] == ([login] if login else [])
 
 
 def test_s009_63_an_idle_item_has_one_wording_in_next_and_its_notice() -> None:
@@ -570,8 +590,105 @@ def test_s009_63_an_idle_item_has_one_wording_in_next_and_its_notice() -> None:
     for again in (Again(AgainOn.TIME, FIRST, idle=True), Again(AgainOn.CHANGE, idle=True)):
         found = report(facts(row, gate=gate(again={KEY: again}), issues=[Issue(5, "NEW")]))
         (work,), (notice,) = found.next.items, found.machinery.notices
-        assert work.retry_when == again.said and notice.what.endswith(f": #5, and takes it again {again.said}")
+        assert work.retry_when == again.said and notice.what.endswith(f": #5, and the gate takes it again {again.said}")
         assert notice.retry_at == again.at
+
+
+# -- one item, one waiter and one time over the whole answer (S-009-63) -----------------------------
+
+DRAFT = made("AGENT_DRAFT", REPO, "#8", "finish it", named=(8,))
+DUE = made("LAND_DUE", "#8", "queued", "land it")
+VETO = made("VETOED", REPO, "#8", "take the veto", named=(8,))
+PLACED: dict[str, tuple[list[WatchRow], str | None, bool]] = {  # its rows, its state (None: a pull request), walked
+    "replied": ([REPLIED], None, True),
+    "draft": ([DRAFT], None, True),
+    "due": ([DUE], None, True),
+    "due and open": ([DUE, REPLIED], None, True),
+    "vetoed": ([VETO], None, True),
+    "another's": ([PARKED], None, False),
+    "to merge": ([TO_MERGE], None, False),
+    "asked": ([QUESTION], None, False),
+    "new": ([NEW_ROW], "NEW", True),
+    "decided": ([DECIDED], "DECIDED", True),
+    "blocked": ([], "BLOCKED", False),
+    "issue asked": ([], "NEEDS_DECISION", False),
+}
+TIERS = {"PRS_OPEN": 3, "AGENT_DRAFT": 3, "LAND_DUE": 3, "VETOED": 4}
+
+
+def keys_held(rows: list[WatchRow], state: str | None) -> tuple[str, ...]:
+    """Every key the item may have a hand under: of its rows now, and of the row it had before"""
+    now = [item_key(r) if r.state == "LAND_DUE" else f"{r.kind} #8" for r in rows]
+    return tuple(dict.fromkeys((*now, "PRS_OPEN #8" if state is None else "ISSUES NEW #8", "VETOED #8")))
+
+
+WAITER = re.compile(r"once (@\w+|the maintainer) answers or acts")
+SAID_AT = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d UTC")
+
+
+def one_story(found: Report) -> None:
+    """Each item stands in one place, and a notice that names it gives its waiter and its times alone"""
+    yours = {w.ref: "the maintainer" for w in found.waits_on_you.items if w.ref is not None}
+    theirs = {w.ref: w.waits_for for w in found.waits_on_others.items}
+    work = {w.ref: w for w in found.next.items if w.ref is not None}
+    assert len({*yours, *theirs, *work}) == len(yours) + len(theirs) + len(work)
+    for said in (*found.machinery.problems, *found.machinery.notices):
+        (about,) = said.refs or (ref(8),)  # a grid's answer is about one item
+        waiter = yours.get(about, theirs.get(about))
+        assert all(who == waiter for who in WAITER.findall(said.what)), (said, waiter)
+        mine = work.get(about)
+        times = [] if mine is None else SAID_AT.findall(mine.retry_when or "")
+        assert set(SAID_AT.findall(said.what)) <= set(times), (said, mine)
+        assert said.retry_at is None or (mine is not None and said.retry_at == mine.retry_at), (said, mine)
+        assert "takes it again" not in said.what or mine is None or mine.retry_when is not None
+
+
+@pytest.mark.parametrize("days", [0, 3])
+@pytest.mark.parametrize("moved", [False, True], ids=["unchanged", "changed"])
+@pytest.mark.parametrize("given", HANDS.values(), ids=HANDS)
+@pytest.mark.parametrize("case", PLACED.values(), ids=PLACED)
+def test_s009_63_no_item_has_two_waiters_or_two_times(
+    case: tuple[list[WatchRow], str | None, bool], given: Hand, moved: bool, days: int
+) -> None:
+    rows, state, walked_ = case
+    updated = NOW + dt.timedelta(minutes=30) if moved else NOW - 2 * DAY
+    head = Head("a" * 40, "SUCCESS")
+    had = given if state is not None else replace(given, head=head)
+    held = keys_held(rows, state)
+    holder = {"BLOCKED": "nobody", "NEEDS_DECISION": "maintainer"}.get(state or "", "agent")
+    triaged = [] if state is None else [triage_row(8, state, holder)]
+    item = listed(8, updated, kind=Kind.PULL if state is None else Kind.ISSUE)
+    item = item if state is not None else replace(item, head=head.sha, rollup=Rollup.SUCCESS)
+    pull = replace(OPEN_PULL, maintainer=True)
+    open_ = {"pulls": [pull]} if state is None else {"issues": [Issue(8, state, holder=Holder(holder))]}
+    agents = replace(gate().agents or cfg(), idle_days=days)
+    if had.idle:
+        held = tuple(k for k in held if hand_subject(k) is not None)  # a whole item is never idle
+    for keys in (*((k,) for k in held), held):  # a hand under each key alone, then all of them
+        hands = {k: replace(had, at=had.at - n * HOUR) for n, k in enumerate(keys)}
+        for now in MOMENTS:
+            placed = items_now(rows, triaged, {8: True} if state is None else {}, lambda: ["roman"])
+            spent = after("UNCHANGED", SPENT, agents=agents, hands=hands)
+            read = with_again(spent, KeptItems(Listing({8: item}), now), now, placed)
+            waits = [*idle_rows(hands, now, days, {}), *retry_rows(hands, {}, now)]
+            found = report(facts(*rows, *waits, gate=replace(read, tick=None), now=now, **open_))
+            one_story(found)
+            one_story(report(facts(*rows, gate=read, now=now, **open_)))
+            if not walked_:
+                assert not found.next.items
+                continue
+            tiers: dict[int, list[WatchRow]] = {}
+            for r in rows:
+                tiers.setdefault(TIERS.get(r.state, 4 if state == "DECIDED" else 6), []).append(r)
+            pulls = {} if state is not None else {8: ChangedPull(head, updated)}
+            marks = {8: ref(9)} if had.waits is not None else {}
+            source = Source(tiers, issued={8: updated}, pulls=pulls, named=marks)
+            swept = Swept(now, (), None)
+            handed = walk(
+                WalkInput(source, source.changes(None), swept, Handed(hands), now, RETRY, True, idle_days=days)
+            )
+            (work,) = found.next.items
+            assert (work.retry_on in (None, AgainOn.NOW)) is (handed.item is not None), (now, hands, work)
 
 
 def test_s009_64_the_schema_says_who_takes_each_wait() -> None:
