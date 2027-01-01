@@ -214,8 +214,11 @@ def pull_of(
     asked = label_names.NEEDS_DECISION in item.labels
     ready = READY in item.labels
     # #3992: an edit of its body moves its updatedAt, so goals read before that say nothing of it now
-    same = before is not None and full is not None and item.updated <= full
-    serves = before.serves if same and before is not None else None
+    serves = None
+    if cached is not None and cached[0] >= item.updated:
+        serves = cached[1].serves
+    elif before is not None and full is not None and full >= item.updated:
+        serves = before.serves
     branch, fork, title = item.branch, item.fork, item.title
     return KeptPull(item.number, draft, merge, base, ready, maintainer, asked, branch, fork, title, serves)
 

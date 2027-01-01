@@ -8,6 +8,7 @@ says what becomes of its row; a state no release knew yet is a notice, so no row
 """
 
 import datetime as dt
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -593,14 +594,18 @@ def health_of(facts: Facts, number: int) -> PullHealth | None:
 
 def serves_of(facts: Facts, places: Mapping[int, Where]) -> dict[int, tuple[str, ...]]:
     """#3992: the goals each item serves, where a read says: an issue's by triage's newest verdict, a pull request's
-    by its plan, and by the verdicts of the issues folded into it, which it is counted for"""
+    by its plan, and by the verdicts of the issues folded into it, which it is counted for. One that names none so far
+    while a part of it is unread is left out, as unread"""
     found = dict(facts.serves or {})
     found |= {p.number: p.serves for p in facts.pulls if p.serves is not None}
+    partly = set()
     for number, where in places.items():
-        if isinstance(where, Folded) and number in found:
+        if isinstance(where, Folded):
             for pull in where.into:
-                found[pull] = tuple(dict.fromkeys((*found.get(pull, ()), *found[number])))
-    return found
+                if number not in found or pull not in found:
+                    partly.add(pull)
+                found[pull] = tuple(dict.fromkeys((*found.get(pull, ()), *found.get(number, ()))))
+    return {n: goals for n, goals in found.items() if goals or n not in partly}
 
 
 def titles_of(facts: Facts) -> dict[int, str]:
@@ -777,7 +782,8 @@ def next_of(facts: Facts, places: Mapping[int, Where], runs: Sequence[LiveRun]) 
             title = f"split spec {r.spec} into build issues"
             found.append((6, 0, 0, Work(None, title, WorkKind.PLAN, gate, rests)))
         elif r.state == "DIRECTION_DUE":  # D-165: the weekly retro's, which no gate tick runs
-            found.append((LAST_TIER, 0, 0, Work(None, row_said(r), WorkKind.PLAN, TakenBy.NOBODY, RETRO_WORK)))
+            due = tuple(dict.fromkeys(re.findall(r"\bG-[1-9][0-9]*\b", r.detail)))
+            found.append((LAST_TIER, 0, 0, Work(None, row_said(r), WorkKind.PLAN, TakenBy.NOBODY, RETRO_WORK, due)))
     for goal, said in goal_plans(facts, places).items():  # D-165: a goal's plan or review, no gate tick's
         work = Work(None, said, WorkKind.PLAN, TakenBy.NOBODY, GOAL_BY_HAND, (goal,))
         found.append((LAST_TIER, 0, 0, work))
@@ -890,7 +896,7 @@ def goals_of(facts: Facts, places: Mapping[int, Where]) -> tuple[Goal, ...]:
     for goal in facts.goals:
         reading = readings.get(goal.id)
         work = None
-        if facts.serves is not None:
+        if facts.serves is not None or serves:
             serving = sorted((n for n, goals in serves.items() if goal.id in goals and n in open_), reverse=True)
             work = OpenWork(len(serving), tuple(ItemRef(facts.repo, n) for n in serving))
         value = None if reading is None else reading.value

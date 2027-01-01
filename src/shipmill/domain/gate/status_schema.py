@@ -94,7 +94,7 @@ CHECKS = (
 )
 SERVES = (
     "The goals of the direction it serves, as G-n: an issue's by triage's newest verdict, a pull request's by its plan"
-    " and by the issues it closes. Empty when they name none, null when no read here says"
+    " and by the issues counted in its place. Empty when they name none, null when no read here says"
 )
 DEFS: Mapping[str, Schema] = {
     "ref": {"type": "string", "pattern": r"^[^/\s]+/[^/#\s]+#[1-9][0-9]*$", "description": "owner/name#N"},
@@ -177,13 +177,11 @@ DEFS: Mapping[str, Schema] = {
         ),
         reading=text_or_null("The measure's last value"),
         by=text_or_null("Its horizon, a date or a release; null for a standing measure"),
-        open_work=or_null(
-            "open_work", "The open items that serve it; null when this host keeps none of triage's verdicts"
-        ),
+        open_work=or_null("open_work", "The open items that serve it; null when no read here says the goals of any"),
     ),
     "open_work": fields(
-        "The open items that serve a goal: issues by triage's newest verdict, pull requests by their plan. An issue"
-        " that an open pull request closes is counted as that pull request",
+        "The open items that serve a goal: issues by triage's newest verdict, pull requests by their plan. An"
+        " issue left out because its open pull request is counted instead (folded) counts as that pull request",
         total=count(TOTAL),
         refs=many("ref", f"{FIRST}, the newest first"),
     ),
@@ -226,7 +224,7 @@ DEFS: Mapping[str, Schema] = {
     "goals": many("goal", "The direction's open goals, in its order; none without a direction"),
     "last_landed": or_null("landed", "The newest pull request the gate saw merge; null when it recorded none"),
     "default_branch": fields(
-        "The branch pull requests land on, as GitHub names it",
+        "The branch pull requests land on: GitHub's default branch, or the config's when ci is unread",
         name=text("Its name"),
         ci=values(Checks, f"The checks of its newest commit. {CHECKS}"),
     ),
@@ -300,6 +298,7 @@ def section(named: Section) -> Schema:
         complete=ref("complete"),
         unread=ref("unread"),
         skipped=ref("skipped"),
+        oldest_fact_at=or_null("time", "When the oldest fact used here was read; null when nothing was"),
     )
 
 

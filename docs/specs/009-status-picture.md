@@ -29,7 +29,7 @@ know a state of the watch or of triage to read it:
 ```
 shipmill/shipmill (https://github.com/shipmill/shipmill): WAITS ON YOU
   2 to answer, 1 to merge
-  running: nothing (not read: the workflow runs; status --fresh reads them)
+  running: nothing (not read: the workflow runs; shipmill status --fresh reads them)
   waits on you: 3 (2 answer, 1 merge)
     answer: https://github.com/shipmill/shipmill/issues/206 (frees 2)
       answer the question on https://github.com/shipmill/shipmill/issues/206
@@ -104,8 +104,10 @@ Beside what to do, the answer says what a reader needs to trust it, each in a fi
 Checks are `green`, `red`, `running`, `none` (no check ran on the commit) or `unread`. They, the conflicts and when a
 pull request was opened come from the list of the open items, one read the gate makes on each tick and keeps. That
 list reads no body (D-242), so a pull request's goals come from its row of the item cache, or from the last full read
-while the pull request hasn't changed since. A default run reads nothing more for any of it. `status` doesn't read the repository's security alerts, and
-its schema says so.
+while the pull request hasn't changed since either. A live read of the list is kept for the next run where a gate
+keeps records, and `oldest_fact_at` counts the list, so no answer shows older checks as newer ones. A default run reads
+nothing more for any of it where the list is kept. `status` doesn't read the repository's security alerts, and its
+schema says so.
 
 A newer shipmill release, an outdated plugin, a checkout behind GitHub's branch and a gate its maintainer
 unloaded are `machinery.notices`: worth knowing, and no reason for a verdict.
@@ -127,7 +129,7 @@ config sets `[agents] app_id` and the key is on this host (#311). A refused read
 
 - `--limit N` lists at most N items of each group (5 by default, 0 for the counts alone, `all` for every item).
   The totals and the splits always count everything
-- `--section <name>` prints that part alone, as `{repo, <section>, complete, unread}`, with no verdict, and makes
+- `--section <name>` prints that part alone, as `{repo, <section>, complete, unread, skipped, oldest_fact_at}`, with no verdict, and makes
   only the reads the part needs
 - `--schema` prints the JSON Schema and reads nothing
 - `--rows` prints the watch's rows unchanged, and exits 1 when one needs action
@@ -236,7 +238,7 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
   items that serve it when a read here says which; `releases` says `off` when the config's `mode` is `off`, by every read, and `problem` whatever the
   mode when a release failed;
   `last_landed` is the last landed pull request the gate recorded
-- S-009-43: `--section <name>` prints `{repo, <section>, complete, unread}` and no verdict, the part as the whole answer has
+- S-009-43: `--section <name>` prints `{repo, <section>, complete, unread, skipped, oldest_fact_at}` and no verdict, the part as the whole answer has
   it, makes only the reads that part needs, and exits 0; a flag that can't be read, or two that don't go together, exit 2
   before any read
 - S-009-44: the text is worked out from the same object: it ends a cut list with how many more there are and the command that
@@ -246,11 +248,11 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
 - S-009-46: a step of `waits_on_you` about an open pull request has a `pull_request` with its `checks` and whether it
   `conflicts` with its base, null while GitHub hasn't worked that out; any other step's is null. A `merge` step's `since`
   is when its pull request was opened
-- S-009-47: a goal's `open_work` counts the open pull requests whose plan names it, each in the place of the issues it
-  closes; each step and each piece of work has the goals it `serves`, null when no read here says. A fork's plan names none.
+- S-009-47: a goal's `open_work` counts the open pull requests whose plan names it, each in the place of the issues
+  folded into it; each step and each piece of work has the goals it `serves`, null when no read here says. A fork's plan names none.
   `skipped` says how many open items have goals no read here kept
 - S-009-48: `default_branch` has the branch's name and its `ci`: what the checks of its newest commit say, `unread` when no
-  read here covers it, never left out and never read as green
+  read here covers it, never left out and never read as green, and never older than `oldest_fact_at`
 - S-009-49: `skipped` names the workflow runs in an answer from kept records, the whole one and `--section running`, and
   changes neither `complete` nor the verdict; with `--fresh` it names no workflow runs
 - S-009-50: each piece of work with `taken_by` `nobody` has its reason in `why`, and no other has one

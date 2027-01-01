@@ -6,7 +6,15 @@ import json
 from collections.abc import Mapping, Sequence
 
 from shipmill import cli_command
-from shipmill.commands.status import RUNS_READ, Status, StatusRows, StatusSchema, StatusSection
+from shipmill.commands.status import (
+    DIRECTION_READ,
+    LIST_READ,
+    RUNS_READ,
+    Status,
+    StatusRows,
+    StatusSchema,
+    StatusSection,
+)
 from shipmill.domain.gate.status_report import (
     Checks,
     DefaultBranch,
@@ -115,7 +123,7 @@ def next_(found: NextWork) -> list[str]:
 
 
 def running(found: Sequence[LiveRun], skipped: Sequence[str]) -> list[str]:
-    left_out = f" (not read: {RUNS_READ}; status --fresh reads them)" if RUNS_READ in skipped else ""
+    left_out = f" (not read: {RUNS_READ}; {cli_command()} status --fresh reads them)" if RUNS_READ in skipped else ""
     lines = [f"  {TITLES[Section.RUNNING]}: {len(found) or 'nothing'}{left_out}"]
     for run in found:
         since = "" if run.since is None else f", since {run.since:%Y-%m-%d %H:%M}Z"
@@ -161,7 +169,13 @@ def releases(found: str) -> list[str]:
 
 
 def left(unread: Sequence[str]) -> list[str]:
-    return [f"  never read here: {'; '.join(unread)}; read now: {cli_command()} status --fresh"] if unread else []
+    """The parts no read covers: one read on every run that needs it is unread because that read failed"""
+    failed = [part for part in unread if part in (LIST_READ, DIRECTION_READ)]
+    never = [part for part in unread if part not in failed]
+    return [
+        *([f"  could not be read: {'; '.join(failed)}"] if failed else []),
+        *([f"  never read here: {'; '.join(never)}; read now: {cli_command()} status --fresh"] if never else []),
+    ]
 
 
 def beside(skipped: Sequence[str]) -> list[str]:

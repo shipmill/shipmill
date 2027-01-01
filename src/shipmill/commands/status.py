@@ -495,16 +495,22 @@ class StatusSection(ops.Result, Keyed):
     complete: bool
     unread: tuple[str, ...]
     skipped: tuple[str, ...]
+    oldest_fact_at: dt.datetime | None
 
     def record(self) -> dict[str, object]:
         found = {"ok": self.ok, "command": self.command, "repo": self.repo, self.section.value: self.value}
-        return found | {"complete": self.complete, "unread": self.unread, "skipped": self.skipped}
+        return found | {
+            "complete": self.complete,
+            "unread": self.unread,
+            "skipped": self.skipped,
+            "oldest_fact_at": self.oldest_fact_at,
+        }
 
     @classmethod
     def of(cls, found: Report, section: Section, limit: Limit) -> StatusSection:
         complete = not found.unread and not (section in ITEM_PARTS and found.unplaced)
         value = getattr(found.cut(limit), section.value)
-        return cls(NAME, found.repo, section, value, complete, found.unread, found.skipped)
+        return cls(NAME, found.repo, section, value, complete, found.unread, found.skipped, found.oldest_fact_at)
 
 
 @dataclass(frozen=True, slots=True)
@@ -644,14 +650,28 @@ def with_open(kept: Kept, repo: str, top: Path, state: Path, login: str | None, 
     return dataclasses.replace(kept, open=listed or Open(began, found.listing, {}))
 
 
-def listed_now(repo: str, top: Path, login: str | None, host: Host, notes: list[str]) -> Open | None:
-    """#3992: the open items' list read for a live answer, which keeps nothing of it: how the pull requests and the
-    default branch stand now. A read that fails is a note and a part unread: the rest still answers (D-55)"""
+def listed_now(
+    repo: str, top: Path, state: Path | None, login: str | None, host: Host, notes: list[str]
+) -> Open | None:
+    """#3992: the open items' list read for a live answer: how the pull requests and the default branch stand now.
+    Where a gate keeps records in state it is kept there, so a later run from them never shows an older one. A read
+    that fails is a note and a part unread: the rest still answers (D-55)"""
+    began = host.now()
     try:
-        return Open(host.now(), host.listing(repo, top, {}), {})
+        if state is None:
+            return Open(began, host.listing(repo, top, {}), {})
+        recorded = recorded_waits(state, repo, login)
+        found = read_listing(state, repo, login, lambda: host.listing(repo, top, recorded), host.now, host.mounts)
+        return Open(began, found.listing, {})
     except ShipmillError as exc:
         notes.append(f"the open items weren't listed, so no pull request's checks are known: {first_line(exc)}")
         return None
+
+
+def oldest_of(oldest: dt.datetime | None, health: Open | None) -> dt.datetime | None:
+    """#3992: the age of the answer, the open items' list counted even where a later full read covers its items:
+    the checks it says are as old as it is"""
+    return min((at for at in (oldest, None if health is None else health.at) if at is not None), default=None)
 
 
 JOURNAL_TAIL = 256 * 1024  # #3943: the bytes at the end of ticks.jsonl read for the newest in-flight record
@@ -715,8 +735,7 @@ def known_bot(gate: Gate, agents: AgentsConfig | None, state: Path | None, home:
 @dataclass(frozen=True, slots=True)
 class Cached:
     """What the item cache keeps of the open items, read with no call to GitHub (D-211): when each one's open question
-    was asked (#3943), the goals it serves, by an issue's newest trusted verdict (#3967) or a pull request's plan
-    (#3992), and why the cache couldn't be read"""
+    was asked (#3943), the goals an issue's newest trusted verdict names (#3967), and why the cache couldn't be read"""
 
     asked: Mapping[int, dt.datetime] = field(default_factory=dict)
     serves: Mapping[int, tuple[str, ...]] | None = None
@@ -735,8 +754,7 @@ def cached(state: Path | None, repo: str, numbers: Sequence[int], bot: str | Non
         at = status_facts.asked_at(facts, bot)
         if at is not None:
             asked[ref.number] = at
-        if facts.pull is not None:
-            serves[ref.number] = facts.pull.serves
+        if facts.pull is not None:  # its plan's goals come with its row's time (`status_facts.pull_of`)
             continue
         verdicts = remark_verdicts(facts.comments, bot)
         serves[ref.number] = tuple(str(goal) for goal in verdicts[-1].verdict.serves) if verdicts else ()
@@ -853,7 +871,9 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
             kept = dataclasses.replace(kept, goals=load_goals(state))
         if answered and state is not None and (needs.items or needs.listed):
             kept = with_open(kept, repo, top, state, bot, host, notes)
-        fresh_list = None if answered or not needs.listed else listed_now(repo, top, bot, host, notes)
+        fresh_list = (
+            None if answered or not needs.listed else listed_now(repo, top, state if here else None, bot, host, notes)
+        )
         if fresh_list is not None:
             kept = dataclasses.replace(kept, open=fresh_list)
         if not needs.pipeline:
@@ -912,8 +932,8 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
         if known.error is not None:
             notes.append(f"the item cache can't be read, so no question says how long it has waited: {known.error}")
         skipped = (RUNS_READ,) if answered and needs.runs else ()
-        if goals and known.serves is not None:  # said, so a goal's open work isn't taken for all of it
-            served = {*known.serves, *(p.number for p in found.pulls if p.serves is not None)}
+        if goals:  # said, so a goal's open work isn't taken for all of it
+            served = {*(known.serves or ()), *(p.number for p in found.pulls if p.serves is not None)}
             open_ = {p.number for p in found.pulls} | {i.number for i in found.issues if not status_facts.of_closed(i)}
             unknown = len(open_ - served)
             skipped = (
@@ -955,7 +975,7 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
             base=None if health is None else health.listing.default,
             skipped=skipped,
             unread=needs.unread(unread),
-            oldest=found.oldest,
+            oldest=oldest_of(found.oldest, health if needs.listed else None),
             notes=tuple(notes),
         )
     answer = report(facts)

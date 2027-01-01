@@ -458,7 +458,7 @@ def test_s009_43_a_section_prints_its_part_of_the_whole_answer_and_no_verdict(tm
         return done.answer
 
     part, whole = ran("--section", section.value), ran()
-    assert set(part) == {"ok", "command", "repo", section.value, "complete", "unread", "skipped"}
+    assert set(part) == {"ok", "command", "repo", section.value, "complete", "unread", "skipped", "oldest_fact_at"}
     assert part[section.value] == whole[section.value]
 
 

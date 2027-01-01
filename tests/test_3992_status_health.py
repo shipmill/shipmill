@@ -30,8 +30,10 @@ from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import Labels
 from shipmill.domain.items.listing import Listed, Listing, RecordedWaits
 from shipmill.domain.items.pull_plan import goals_served
+from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.domain.items.verdict import BaseHead
 from shipmill.host.disk import mounts
+from shipmill.ops.status_facts import pull_of
 from shipmill.ops.status_report import GoalSeen, Issue, Row, report
 from shipmill.policy.agents import Login
 from shipmill.store.cache import Cache, NoReads
@@ -139,6 +141,51 @@ def test_s009_47_goals_no_read_says_are_null_and_none_named_are_empty() -> None:
 
 
 @pytest.mark.parametrize(
+    ("serves", "said"),
+    [
+        ({8: ()}, None),  # its issue's goals are unread, so nobody can say that it serves none
+        ({5: ()}, None),
+        ({5: (), 8: ()}, ()),
+        ({8: ("G-1",)}, ("G-1",)),
+        ({5: ("G-1",)}, ("G-1",)),
+    ],
+)
+def test_s009_47_a_pull_request_half_read_never_says_it_serves_no_goal(
+    serves: dict[int, tuple[str, ...]], said: tuple[str, ...] | None
+) -> None:
+    found = facts(OPEN, issues=[Issue(5, "IN_PROGRESS", "#8:open")], pulls=[pull(8)], serves=serves)
+    assert [w.serves for w in report(found).next.items] == [said]
+
+
+@pytest.mark.parametrize(
+    ("row_read", "full", "changed", "said"),
+    [
+        (NOW, NOW - HOUR, NOW - HOUR, ("G-1",)),
+        (NOW - 2 * HOUR, NOW - HOUR, NOW - 3 * HOUR, ("G-1",)),  # unchanged since both
+        (NOW - 2 * HOUR, NOW, NOW - HOUR, ("G-2",)),  # the row is from before the change
+        (NOW - 2 * HOUR, NOW - HOUR, NOW, None),  # a comment after both may have come with an edit
+    ],
+)
+def test_s009_47_goals_read_before_a_pull_request_changed_are_never_said(
+    row_read: dt.datetime, full: dt.datetime, changed: dt.datetime, said: tuple[str, ...] | None
+) -> None:
+    row = PullFacts(SHA, "main", False, MergeState.CLEAN, serves=("G-1",))
+    before = dataclasses.replace(pull(8), serves=("G-2",))
+    assert pull_of(request(8, updated=changed), (row_read, row), before, full).serves == said
+
+
+def test_s009_47_with_no_cache_a_pull_request_counts_and_the_issues_goals_are_named_unread(tmp_path: Path) -> None:
+    root = directed(tmp_path)
+    item = {"number": 8, "title": "t", "body": BODY.format("G-1"), "isDraft": False, "labels": []}
+    item |= {"mergeStateStatus": "CLEAN", "baseRefName": "main"}
+    issue = TriageRow(4, "NEW", "t", "", 2, 1, "agent", "triage")
+    given = host(tmp_path, Reads((OPEN, VERSION), issues=(issue,), pulls=json.dumps([item])))
+    found = shipmill(given, "--repo", str(root), "status", "--json", "--fresh").answer
+    assert found["goals"][0]["open_work"] == {"total": 1, "refs": [f"{REPO}#8"]}
+    assert found["skipped"] == ["the goals of 1 open item"]
+
+
+@pytest.mark.parametrize(
     ("line", "fork", "goals"),
     [
         ("G-1", False, ("G-1",)),
@@ -240,6 +287,33 @@ def test_s009_49_what_is_skipped_changes_no_verdict_and_a_fresh_read_skips_nothi
     assert (fresh["skipped"], fresh["default_branch"]["ci"]) == ([], "green")
 
 
+def test_s009_48_a_kept_answer_never_shows_older_checks_than_the_last_fresh_read(tmp_path: Path) -> None:
+    root = checkout(tmp_path / "repo", GATED)
+    state = gate_here(root)
+    cache = Cache(state, NoReads(), listed_mounts=mounts())
+    assert cache.keep(REPO, Listing({}, BaseHead("main", SHA, Rollup.SUCCESS)), NOW - 48 * HOUR, None)
+    cache.close()
+
+    def red(repo: str, top: Path, recorded: Mapping[int, RecordedWaits]) -> Listing:
+        return Listing({}, BaseHead("main", SHA, Rollup.FAILURE))
+
+    def broken(repo: str, top: Path, recorded: Mapping[int, RecordedWaits]) -> Listing:
+        raise ShipmillError("GitHub is down")
+
+    later, _ = no_live(tmp_path, now=lambda: NOW + HOUR)
+
+    def kept_after(read: object) -> tuple[object, object, object]:
+        shipmill(host(tmp_path, Reads((VERSION,)), listing=read), "--repo", str(root), "status", "--fresh")
+        whole = shipmill(later, "--repo", str(root), "status", "--json").answer
+        part = shipmill(later, "--repo", str(root), "status", "--json", "--section", "default_branch").answer
+        assert part["default_branch"] == whole["default_branch"]
+        return whole["default_branch"]["ci"], whole["oldest_fact_at"], part["oldest_fact_at"]
+
+    old, new = (f"{at:%Y-%m-%dT%H:%M:%S}+00:00" for at in (NOW - 48 * HOUR, NOW))
+    assert kept_after(broken) == ("green", old, old)  # the old list still, and the answer says how old
+    assert kept_after(red) == ("red", new, new)
+
+
 def test_s009_51_the_open_items_are_listed_once_for_all_of_it_and_a_failed_list_is_unread(tmp_path: Path) -> None:
     root, listed = checkout(tmp_path / "repo"), []
 
@@ -289,9 +363,13 @@ def test_s009_50_work_nobody_takes_says_why_and_other_work_says_nothing() -> Non
     assert whys(gate=gate(job=job(loaded=False))) == [(nobody, "the gate's job on this host is not loaded")]
     idle = Row("GATE_IDLE", f"{REPO}#5", "idle since yesterday", False)
     assert whys(idle) == [(nobody, "the gate stopped handing it out until it changes")]
-    goal, retro = Row("PLANS", REPO, "PLAN_DUE G-1", True), Row("DIRECTION_DUE", "G-2", "due", True)
+    goal, retro = (
+        Row("PLANS", REPO, "PLAN_DUE G-1", True),
+        Row("DIRECTION_DUE", REPO, "G-1 met for 4 weeks; G-6 stalled for 3 weeks", True),
+    )
     assert whys(goal, issues=[]) == [(nobody, "no gate takes a goal's plan or review, so a person starts it")]
     assert whys(retro, issues=[]) == [(nobody, "the weekly retro does it, which no gate runs")]
+    assert [w.serves for w in report(facts(retro)).next.items] == [("G-1", "G-6")]
 
 
 @pytest.mark.parametrize(("by", "why"), [(TakenBy.NOBODY, None), (TakenBy.GATE, "a reason")])

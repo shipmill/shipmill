@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from shipmill import cli_command
 from shipmill.commands import status
 from shipmill.domain.gate.gate_records import InFlight, Landed, Running, TickRecord
 from shipmill.domain.gate.launch import Launch, Launches, Process
@@ -71,7 +72,7 @@ def test_3943_the_text_says_since_when_each_question_waits_what_runs_and_what_la
     lines = shipmill(given, "--repo", str(root), "status", "--text").out.splitlines()
     assert f"    answer: {URL}/issues/5 (asked {T0:%Y-%m-%d})" in lines
     assert f"    answer: {URL}/issues/13" in lines  # the cache keeps no facts of it: no date
-    at = lines.index("  running: 1 (not read: the workflow runs; status --fresh reads them)")
+    at = lines.index(f"  running: 1 (not read: the workflow runs; {cli_command()} status --fresh reads them)")
     began = LATER - dt.timedelta(minutes=5 + 12)  # 12 minutes at the tick, 5 minutes ago
     assert lines[at + 1] == f"    gate session {SESSION[:8]}, since {began:%Y-%m-%d %H:%M}Z: {URL}/issues/42"
     landed = LATER - dt.timedelta(hours=20)
@@ -102,7 +103,7 @@ def test_3943_with_nothing_running_and_no_landing_recorded_the_lines_say_so(tmp_
     given, _ = no_live(tmp_path, now=lambda: LATER)
     lines = shipmill(given, "--repo", str(root), "status", "--text").out.splitlines()
     assert (
-        "  running: nothing (not read: the workflow runs; status --fresh reads them)" in lines
+        f"  running: nothing (not read: the workflow runs; {cli_command()} status --fresh reads them)" in lines
         and "  last landed: not recorded here" in lines
     )
 
