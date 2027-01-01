@@ -172,9 +172,14 @@ def release_job(name: str) -> bool:
 
 def released(name: str, event: object, path: object, workflows: frozenset[str]) -> bool:
     """Whether a failed job is a release's failure, not the head's: any job of a run `dispatched_release`
-    names, or one of shipmill's own prepare and land jobs in a run of the release workflow, whatever event
-    started it (#3600). A failed land is reported as a release failure, as a re-run of it can't repair the
-    head; the same run's ci job tests the head's code under the release commit, and stays"""
+    names, any job of a workflow_dispatch run of the release workflow (#3957), or one of shipmill's own
+    prepare and land jobs in a run of the release workflow, whatever event started it (#3600). A failed land
+    is reported as a release failure, as a re-run of it can't repair the head. A dispatched release run may
+    test another line's tree (a hotfix) though GitHub records it on the head, whose own push CI tests its
+    code, so its ci job is the release's too, as #1504 left a failed dispatched publish run out; a release
+    run a push started tests the head's code under the release commit, and its ci job stays"""
     if dispatched_release(event, path, workflows):
         return True
-    return isinstance(path, str) and path.split("@", 1)[0] == RELEASE_CALLER and release_job(name)
+    if not isinstance(path, str) or path.split("@", 1)[0] != RELEASE_CALLER:
+        return False
+    return event == "workflow_dispatch" or release_job(name)
