@@ -22,6 +22,7 @@ building part of an issue by hand). `spec_for` is written by `shipmill spec open
 refuse it by hand (SPEC_FOR_BY_OPERATION).
 """
 
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from shipmill.domain.errors import ShipmillError
@@ -158,14 +159,30 @@ def goal_of(facts: ItemFacts, bot_login: str | None) -> GoalRef | None:
 def depends_of(facts: ItemFacts, bot_login: str | None) -> list[ItemRef]:
     """What an item's body records it depends on beyond its relations (S-160-23): its own body's
     `item depends=` pair, or the `read depends=` reading bound to a person's body, each once in
-    order"""
-    if facts.body is not None and facts.body.own:
+    order (depends_named)"""
+
+    def pair() -> tuple[ItemRef, ...]:
         found = own_item(facts)
-        return list(dict.fromkeys(() if found is None else found.depends))
-    reading = body_reading(facts, bot_login)
-    named = () if reading is None else reading.values.get("depends", ())
-    refs = named if isinstance(named, tuple) else ()
-    return list(dict.fromkeys(r for r in refs if isinstance(r, ItemRef)))
+        return () if found is None else found.depends
+
+    own = facts.body is not None and facts.body.own
+    return list(dict.fromkeys(depends_named(own, pair, lambda: body_reading(facts, bot_login))))
+
+
+def depends_named(
+    own: bool, pair: Callable[[], Sequence[ItemRef]], reading: Callable[[], Marker | None]
+) -> tuple[ItemRef, ...]:
+    """S-160-23, #3430: the one rule for what an item's body records it depends on, which its facts
+    (depends_of) and its text (`item_text.body_refs`) both read: shipmill's own body (``own``, D-62)
+    by the `item depends=` pair that opens it (``pair``), a person's by the `read depends=` reading
+    bound to it (``reading``, read only for a person's body). Each as named, in order; the caller
+    keeps each once. A `Depends on` line counts for nothing, and a pair pasted into a person's body
+    holds nothing"""
+    if own:
+        return tuple(pair())
+    found = reading()
+    named = () if found is None else found.values.get("depends", ())
+    return tuple(r for r in (named if isinstance(named, tuple) else ()) if isinstance(r, ItemRef))
 
 
 def builds_of(facts: ItemFacts) -> str | None:
