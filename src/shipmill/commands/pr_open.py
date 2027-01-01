@@ -1,7 +1,7 @@
 """`shipmill pr open`: open an agent's pull request with its plan"""
 
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -9,15 +9,21 @@ from shipmill import ops
 from shipmill.commands import arguments
 from shipmill.commands.frame import At, body_of, desk, item_number
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.app_identity import APP_KEY, default_key
 from shipmill.domain.gate.red_base import OpenItem
 from shipmill.forge import merge_reads
 from shipmill.forge.branch_gh import paged
 from shipmill.forge.pull_hub import PullHub
 from shipmill.forge.writer import AS_HOST, OneCall, Writer
+from shipmill.host.checkout import gh_identity
+from shipmill.host.git import REMOTE, Git
 from shipmill.host.pull_branch import PullBranch
-from shipmill.ops.pr_open import NAME, PlanKind, PrOpen, PullOpened, pr_open
+from shipmill.ops.pr_open import NAME, BranchCommit, PlanKind, PrOpen, PullOpened, pr_open
 
 HELP = "open an agent's pull request, its body composed from its text, its plan and its origin"
+
+type ReadCommits = Callable[[Path, str, str], Sequence[BranchCommit]]
+"""The commits of a head over a base in the checkout at a path"""
 
 
 class _Reads:
@@ -49,8 +55,38 @@ def open_repairs(writer: Writer) -> list[OpenItem]:
     return merge_reads.open_items(_Reads(writer))
 
 
+def session_rule(top: Path, environ: Mapping[str, str], home: Path) -> bool:
+    """D-132's session-trailer rule, on where the delivery hook holds it, as its app-writes rule: [agents]
+    app_id set and the App available to the session, by a non-empty SHIPMILL_APP_KEY or its key at the default
+    path (S-033-12). The key is only looked for, never read"""
+    app_id = gh_identity(top).app_id
+    return app_id is not None and (bool(environ.get(APP_KEY)) or default_key(app_id, home).is_file())
+
+
+def branch_commits(top: Path, head: str, base: str) -> list[BranchCommit]:
+    """The commits head carries over origin's base, as the pull request will list them. None are named for a
+    head or a base this checkout has neither here nor from its origin, such as a fork's: the merge gate reads
+    those"""
+    git = Git(top)
+
+    def commit(ref: str) -> bool:
+        return git.ok("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+
+    onto = f"{REMOTE}/{base}"
+    tip = next((ref for ref in (f"refs/heads/{head}", f"{REMOTE}/{head}") if commit(ref)), None)
+    if tip is None or not commit(onto):
+        return []
+    listed = git.run("log", "--format=%H%x1f%P%x1f%B%x1e", f"{onto}..{tip}")
+    records = [record.strip("\n").split("\x1f", 2) for record in listed.split("\x1e") if record.strip()]
+    return [BranchCommit(sha, len(parents.split()), message) for sha, parents, message in records]
+
+
 def run(
-    argv: Sequence[str], at: At[object] = desk, open_items: Callable[[Writer], Sequence[OpenItem]] = open_repairs
+    argv: Sequence[str],
+    at: At[object] = desk,
+    open_items: Callable[[Writer], Sequence[OpenItem]] = open_repairs,
+    commits: ReadCommits = branch_commits,
+    home: Callable[[], Path] = Path.home,
 ) -> ops.Effect[PullOpened]:
     parser = arguments(NAME, f"{HELP[0].upper()}{HELP[1:]}.")
     add = parser.add_argument
@@ -102,6 +138,7 @@ def run(
         here = at(args.repo, NAME, write=False)
     elif not given.dry_run:
         here.writer.ready()
-    tree = PullBranch(here.top, f"shipmill {NAME}")
-    writer = here.writer
-    return here.carry(lambda: pr_open(PullHub(writer), tree, given, writer.environ, lambda: open_items(writer)))
+    top, writer = here.top, here.writer
+    tree = PullBranch(top, f"shipmill {NAME}")
+    read = (lambda head, base: commits(top, head, base)) if session_rule(top, writer.environ, home()) else None
+    return here.carry(lambda: pr_open(PullHub(writer), tree, given, writer.environ, lambda: open_items(writer), read))
