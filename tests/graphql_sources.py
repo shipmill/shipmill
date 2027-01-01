@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from shipmill.commands import script_pr__gate
 from shipmill.domain.grammar import RepoName
 from shipmill.domain.items import label_registry
 from shipmill.domain.reference import ItemRef
@@ -292,7 +293,6 @@ REGISTRY: dict[str, Entry] = {
         "relation:PARENT",
         "release_reads:_SHIPPED_QUERY",
         "release_reads:_EXPEDITE_QUERY",
-        "repo_reads:TAGS_PAGE",
         "repo_reads:DECIDED_PRS_PAGE",
         "repo_reads:PR_FILES_PAGE",
         "repo_reads:PR_COMMENTS_PAGE",
@@ -361,11 +361,16 @@ REGISTRY: dict[str, Entry] = {
             ),
             # it runs gh through the module's own gh_run, handed in by nobody: it sends states_query whole
             "gate_forks:GateForks.waits": Builds(lambda: [triage_queries.states_query(REFS)]),
+            # the field lists its callers send (pr-gate's, threads_of's), which the scan finds no place of
             "gate_gh:issues_read": Builds(
                 lambda: [
                     argv(gate_gh.issues_read([1, 2])),
                     argv(gate_gh.issues_read([1], "state labels(first: 10) { nodes { name } }", "", "state")),
                     argv(gate_gh.issues_read([1], "state", gate_threads.pull_field(3), "number")),
+                    argv(gate_gh.issues_read([1, 2], script_pr__gate.CLOSED_ISSUE, "", "state")),
+                    argv(gate_gh.issues_read([1], script_pr__gate.SPEC_STATE)),
+                    argv(gate_gh.issues_read([1], gate_threads.ISSUE_BODY)),
+                    argv(gate_gh.issues_read([1, 2], gate_threads.ISSUE_THREAD)),
                 ]
             ),
             "gate_threads:thread_read": Builds(lambda: [argv(gate_threads.thread_read(1))]),
@@ -462,6 +467,8 @@ REGISTRY: dict[str, Entry] = {
                 lambda: [sent(lambda rec: release_reads.ReleaseReads(rec).expedite_outcomes(NOW))]
             ),
             "repo_gh:RepoGh.graphql": Passes(TRANSPORT),
+            # TAGS_FIRST is TAGS_PAGE less its cursor, made by replace(), so the scan finds no place of its own
+            "repo_reads:TAGS_PAGE": same(FORGE + "repo_reads:TAGS_PAGE", FORGE + "repo_reads:TAGS_FIRST"),
             "retro_reads:_listing": Builds(
                 lambda: [
                     retro_reads.ISSUES,
