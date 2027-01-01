@@ -64,19 +64,19 @@ def session_rule(top: Path, environ: Mapping[str, str], home: Path) -> bool:
 
 
 def branch_commits(top: Path, head: str, base: str) -> list[BranchCommit]:
-    """The commits head carries over origin's base, as the pull request will list them. None are named for a
-    head or a base this checkout has neither here nor from its origin, such as a fork's: the merge gate reads
-    those"""
+    """The commits head carries over origin's base, here and as pushed, since the pull request lists the pushed
+    ones and the next push the local ones. None are named for a head or a base this checkout has neither here
+    nor from its origin, such as a fork's: the merge gate reads those"""
     git = Git(top)
 
     def commit(ref: str) -> bool:
         return git.ok("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
 
     onto = f"{REMOTE}/{base}"
-    tip = next((ref for ref in (f"refs/heads/{head}", f"{REMOTE}/{head}") if commit(ref)), None)
-    if tip is None or not commit(onto):
+    tips = [ref for ref in (f"refs/heads/{head}", f"{REMOTE}/{head}") if commit(ref)]
+    if not tips or not commit(onto):
         return []
-    listed = git.run("log", "--format=%H%x1f%P%x1f%B%x1e", f"{onto}..{tip}")
+    listed = git.run("log", "--format=%H%x1f%P%x1f%B%x1e", *tips, f"^{onto}")
     records = [record.strip("\n").split("\x1f", 2) for record in listed.split("\x1e") if record.strip()]
     return [BranchCommit(sha, len(parents.split()), message) for sha, parents, message in records]
 

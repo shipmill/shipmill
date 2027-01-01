@@ -341,7 +341,8 @@ def _unnamed(commits: Commits, head: str, base: str, origin: OriginLines | None)
     )
     session = "<session id>" if origin is None or origin.session.value is None else origin.session.value
     trailer = f'--trailer "Shipmill-Session: {session}"'
-    fix = f"git rebase origin/{base} --exec 'git commit --amend --no-edit {trailer}'"
+    rebase = f"git rebase origin/{base} --exec 'git commit --amend --no-edit {trailer}'"
+    fix = f"{rebase} && git push --force-with-lease origin {head}"  # the pull request lists the pushed commits
     return _refused(Code.COMMIT_WITHOUT_SESSION, said, fix)
 
 

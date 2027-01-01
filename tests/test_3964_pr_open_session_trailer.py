@@ -47,7 +47,7 @@ def test_3964_a_commit_that_names_no_session_is_refused_naming_it(tmp_path: Path
     assert (found["code"], found["rule"]) == ("COMMIT_WITHOUT_SESSION", "S-118-12")
     assert f"{bare[:7]} Add the second part" in found["message"] and named[:7] not in found["message"]
     fix = f"git rebase origin/main --exec 'git commit --amend --no-edit --trailer \"{TRAILER}\"'"
-    assert found["fix"] == fix
+    assert found["fix"] == f"{fix} && git push --force-with-lease origin feat/x"
 
 
 def test_3964_each_bare_commit_is_listed_and_a_dry_run_is_refused_the_same(tmp_path: Path) -> None:
@@ -126,6 +126,17 @@ def test_3964_a_persons_pull_request_with_no_session_opens(tmp_path: Path) -> No
     done = opened(held, session="none")
     assert done.code == 0, done.out
     assert "Shipmill-Origin: hand" in sent(held)["body"]
+
+
+def test_3964_the_pushed_branch_is_read_beside_the_local_one(tmp_path: Path) -> None:
+    held = as_app(tmp_path)
+    git = Git(held.root, "t", "t@example.com")
+    bare = commit(held, "Add it")
+    git.run("update-ref", "refs/remotes/origin/feat/x", "HEAD")
+    git.run("commit", "-q", "--amend", "--no-edit", "--trailer", TRAILER)
+    found = refusal(held)
+    assert f"{bare[:7]} Add it" in found["message"]
+    assert found["fix"].endswith(" && git push --force-with-lease origin feat/x")
 
 
 def test_3964_the_rule_off_reads_no_commit(tmp_path: Path) -> None:
