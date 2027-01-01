@@ -138,13 +138,13 @@ def said(body: str) -> dict[str, object]:
 def test_s088_7_a_triaged_line_carries_its_verdict_only_when_the_skills_write_it(
     bodies: list[str], verdict: str | None
 ) -> None:
-    assert triage_text.triage_verdict({"comments": {"nodes": [said(b) for b in bodies]}}, "Triage:") == verdict
+    assert triage_text.triage_verdict({"comments": {"nodes": [said(b) for b in bodies]}}) == verdict
     assert set(triage_text.TRIAGE_VERDICTS) == TRIAGE_VERDICTS
 
 
 def test_s088_7_triage_state_prints_the_verdict_on_a_triaged_line_only() -> None:
     issue = {"comments": {"nodes": [said(verdicts.verdict("opportunity", ". x"))]}}
-    assert triage_text.triage_verdict(issue, "Triage:") == "opportunity"
+    assert triage_text.triage_verdict(issue) == "opportunity"
     source = Path(str(triage_rows.__file__)).read_text(encoding="utf-8")  # the read's lines (S-169-18)
     assert 'if state == "TRIAGED":  # spec 088' in source
 

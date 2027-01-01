@@ -122,7 +122,7 @@ def open_parent(issue: dict[str, Any]) -> str | None:
     return f"{parent['repository']['nameWithOwner']}#{parent['number']}"
 
 
-def triage_verdict(issue: dict[str, Any], marker: str, bot_login: str | None = None) -> str | None:
+def triage_verdict(issue: dict[str, Any], bot_login: str | None = None) -> str | None:
     """Spec 088: the verdict of the issue's newest triage comment by a trusted author (D-16), its
     verdict marker's word (spec 160) when it is one of TRIAGE_VERDICTS; None otherwise, implement included"""
     triage = triage_comments(issue["comments"]["nodes"], bot_login)

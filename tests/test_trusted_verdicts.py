@@ -42,7 +42,7 @@ def test_an_outsiders_newer_verdict_changes_no_state(tmp_path: Path, bot: str | 
     facts = round_trip(tmp_path / "shipmill", facts_of(node, bot))
     assert classify(node, bot, None) == ("TRIAGED", "")
     assert classify(node, bot, None, item_rules.checks_facts(facts, bot)) == ("TRIAGED", "")
-    assert triage_text.triage_verdict(node, "Triage:", bot) == "clarify"
+    assert triage_text.triage_verdict(node, bot) == "clarify"
 
 
 def test_an_outsiders_verdict_takes_up_no_closed_hold() -> None:

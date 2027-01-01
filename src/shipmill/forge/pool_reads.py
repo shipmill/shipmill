@@ -72,6 +72,17 @@ def author(node: object) -> str:
     return login + "[bot]" if node.get("__typename") == "Bot" and not login.endswith("[bot]") else login
 
 
+def comment_node(comment: PoolComment) -> dict[str, Any]:
+    """A comment as the node rules read one from GraphQL: its author's login, association, body and
+    time, as the full read kept them"""
+    return {
+        "author": {"login": comment.login},
+        "authorAssociation": comment.association,
+        "body": comment.body,
+        "createdAt": comment.created,
+    }
+
+
 def _nodes(node: Mapping[str, Any], name: str) -> list[Any]:
     found = node.get(name)
     nodes = found.get("nodes") if isinstance(found, dict) else None
@@ -310,12 +321,14 @@ def _record_of(repo: str, graphql: GraphQL, node: Mapping[str, Any], bot: str) -
         events += events_of(said)
     declines: dict[ProposalId, Fingerprint | None] = {}
     nodes = [
-        PoolComment(
-            author(c.get("author")),
-            str(c.get("authorAssociation") or "NONE"),
-            str(c.get("body") or ""),
-            str(c.get("createdAt")),
-        ).node()
+        comment_node(
+            PoolComment(
+                author(c.get("author")),
+                str(c.get("authorAssociation") or "NONE"),
+                str(c.get("body") or ""),
+                str(c.get("createdAt")),
+            )
+        )
         for c in comments
     ]
     for note in decision_notes({"comments": {"nodes": nodes}}, bot):
@@ -380,7 +393,7 @@ def _facts(item: PoolItem, read: Mapping[str, Any], bot: str) -> ItemFacts:
         labels=item.labels,
         body=item_facts.body_facts(node, (owner, name), app_of(bot)),
         comments=item_facts.remarks(
-            [c.node() for c in item.comments if same_login(c.login, bot)], (owner, name), app_of(bot)
+            [comment_node(c) for c in item.comments if same_login(c.login, bot)], (owner, name), app_of(bot)
         ),
         blocking=tuple(r for r in item_facts.open_blocking(read) if r != item.ref),
     )

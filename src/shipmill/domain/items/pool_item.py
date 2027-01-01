@@ -3,10 +3,11 @@
 import datetime as dt
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any
 
-from shipmill.domain.items.item_rules import trusted_holds
-from shipmill.domain.items.item_text import item_depends
+from shipmill.domain.author import Author
+from shipmill.domain.items.command_marks import Said
+from shipmill.domain.items.item_rules import trusted_said_holds
+from shipmill.domain.items.item_text import GHOST, UTC, author_named, said_depends, said_verdict, timestamp
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import Labels
 from shipmill.domain.items.label_registry import PROJECT
@@ -23,14 +24,11 @@ class PoolComment:
     body: str
     created: str
 
-    def node(self) -> dict[str, Any]:
-        """The comment as the triage rules read one from GraphQL"""
-        return {
-            "author": {"login": self.login},
-            "authorAssociation": self.association,
-            "body": self.body,
-            "createdAt": self.created,
-        }
+    def said(self) -> Said:
+        """The comment as the triage rules read one: read without its databaseId, so no reading binds
+        to it"""
+        at = None if not self.created else timestamp(self.created).astimezone(UTC)
+        return Said(self.body, author_named(self.login, self.association), None, at, None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,15 +52,31 @@ class PoolItem:
     author: str = "ghost"  # the body's author, a Bot's with [bot] (spec 165: who filed an issue)
     association: str = "NONE"  # a pull request's author's (D-16: whose spec holds an issue)
 
-    def node(self) -> dict[str, Any]:
-        """The item as the triage rules read one from GraphQL, its body's author unread"""
-        return {"number": self.ref.number, "body": self.body, "comments": {"nodes": [c.node() for c in self.comments]}}
+    def said(self) -> list[Said]:
+        """Its comments as the triage rules read them, oldest first"""
+        return [c.said() for c in self.comments]
 
-    def depends_node(self) -> dict[str, Any]:
-        """The node item_depends reads: the body's author isn't read here, so it is no one's (D-62,
-        failing closed): where the App is set the body is never shipmill's own and its `item
-        depends=` pair holds nothing; without one, its agent marker decides, as the triage read's"""
-        return {**self.node(), "author": None, "authorAssociation": "NONE"}
+    def verdict(self, bot_login: str | None) -> str | None:
+        """Its newest trusted triage verdict's body (said_verdict, D-16); None without one"""
+        return said_verdict(self.said(), bot_login)
+
+    def depends(self, bot_login: str | None) -> list[ItemRef]:
+        """What an issue depends on beyond its relations (said_depends, S-160-23). The body's author
+        isn't read here, so it is no one's (NO_ONE, D-62, failing closed): where the App is set the
+        body is never shipmill's own and its `item depends=` pair holds nothing; without one, its
+        agent marker decides, as the triage read's"""
+        owner, _, name = self.ref.repo.partition("/")
+        found = said_depends(self.ref.number, self.body, NO_ONE, self.said(), (owner, name), bot_login)
+        return [ref_of(f"{o}/{n}", number) for o, n, number in found]
+
+    def holds(self, bot_login: str | None) -> list[ItemRef]:
+        """What its trusted comments hold an issue on (trusted_said_holds, D-16)"""
+        owner, _, name = self.ref.repo.partition("/")
+        found = trusted_said_holds(self.ref.number, self.said(), (owner, name), bot_login)
+        return [ref_of(f"{o}/{n}", number) for o, n, number in found]
+
+
+NO_ONE: Author = author_named(GHOST, "NONE")  # whose a body read without its author is: no one's
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,9 +100,9 @@ class Pool:
 
 def joins(pool: Pool, bot_login: str | None) -> dict[ItemRef, set[ItemRef]]:
     """Each open issue's joins to other open items, both ways: a parent and its sub-issue, a
-    blocked-by relation, what it depends on beyond its relations (item_depends,
+    blocked-by relation, what it depends on beyond its relations (PoolItem.depends,
     S-160-23: shipmill's own body's `item depends=` pair, the App's waits-on comments; a `Depends
-    on` line none), and a trusted hold of one naming the other (trusted_holds, D-16)"""
+    on` line none), and a trusted hold of one naming the other (PoolItem.holds, D-16)"""
     found: dict[ItemRef, set[ItemRef]] = {ref: set() for ref in pool.items}
 
     def tie(a: ItemRef, b: ItemRef) -> None:
@@ -102,11 +116,8 @@ def joins(pool: Pool, bot_login: str | None) -> dict[ItemRef, set[ItemRef]]:
             tie(ref, item.parent)
         for blocker in item.blockers:
             tie(ref, blocker)
-        owner, _, name = ref.repo.partition("/")
-        for owner_, name_, number in item_depends(item.depends_node(), (owner, name), bot_login):
-            tie(ref, ref_of(f"{owner_}/{name_}", number))
-        for owner_, name_, number in trusted_holds(item.node(), (owner, name), bot_login):
-            tie(ref, ref_of(f"{owner_}/{name_}", number))
+        for other in (*item.depends(bot_login), *item.holds(bot_login)):
+            tie(ref, other)
     return found
 
 

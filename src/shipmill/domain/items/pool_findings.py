@@ -7,7 +7,6 @@ from dataclasses import dataclass, field
 from typing import Any, TypedDict
 
 from shipmill.domain.grammar import GOAL_ID
-from shipmill.domain.items.item_rules import trusted_verdict
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label_registry import FOCUS, GOAL_PLAN, HELD, PLANNED
 from shipmill.domain.items.pool_item import Pool, PoolItem, heads, joins, open_pulls, project_head
@@ -212,7 +211,7 @@ type PlanServes = Callable[[str], str | None]  # a pull request body's plan's on
 
 def verdict_serves(item: PoolItem, bot_login: str | None) -> Serves:
     """An issue's newest trusted triage verdict's goals, its verdict marker's `serves` (spec 160)"""
-    body = trusted_verdict([c.node() for c in item.comments], bot_login)
+    body = item.verdict(bot_login)
     found = None if body is None else verdicts.read(body, verdicts.REPO)
     return Serves(() if found is None else tuple(goal.goal for goal in found.serves))
 

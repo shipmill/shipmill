@@ -82,7 +82,7 @@ def test_s160_7_the_legacy_wording_counts_for_nothing() -> None:
     legacy = marked("Triage: **implement**. Serves: G-1.\n\nKept open until: never\n\nRevisit on: `src/a.py`")
     assert marks_verdicts.read(legacy, REPO) is None
     assert threads.kind(legacy) is None
-    assert triage_text.triage_verdict(issue(legacy), "Triage:") is None
+    assert triage_text.triage_verdict(issue(legacy)) is None
     assert not item_rules.goal_plan(issue(marked("Triage: **plan**. Serves: G-1.")), None)
 
 
@@ -90,7 +90,7 @@ def test_a_person_typed_verdict_pair_counts_for_nothing() -> None:
     """D9: a verdict a person types by hand is prose with no reading key, so it counts for nothing"""
     typed = f"{verdicts.pair('implement')}\nTriage: **implement**."
     assert marks_verdicts.read(typed, REPO) is None
-    assert triage_text.triage_verdict(issue(typed), "Triage:") is None
+    assert triage_text.triage_verdict(issue(typed)) is None
 
 
 def test_a_quoted_or_malformed_pair_makes_no_verdict() -> None:
@@ -102,7 +102,7 @@ def test_a_quoted_or_malformed_pair_makes_no_verdict() -> None:
 
 def test_the_triage_read_takes_the_newest_verdicts_word_from_its_pair() -> None:
     found = issue(verdicts.verdict("implement"), verdicts.verdict("needs a decision"))
-    assert triage_text.triage_verdict(found, "Triage:") == "needs a decision"
+    assert triage_text.triage_verdict(found) == "needs a decision"
     kept = issue(verdicts.kept_open("a team asks"), labels=("opportunity",))
     assert triage_text.kept_open_until(kept, "Triage:", None) == "a team asks"
     legacy = issue(marked("Triage: **opportunity**.\n\nKept open until: a team asks"), labels=("opportunity",))
