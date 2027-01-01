@@ -5,6 +5,7 @@ can't be read it exits 2 naming the flag, never reading on without them. The log
 import io
 import json
 import os
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -178,3 +179,35 @@ def test_3960_the_real_reader_asks_the_apps_key_and_gives_none_without_it(tmp_pa
     key.write_text("")
     assert checkout_app_login(top, APP_ID, "demo/app", host) is None
     assert checkout_app_login(top, APP_ID, None, host) is None  # no repo: no origin to name it
+
+
+def test_3960_the_real_reader_in_a_checkout_prints_nothing_when_the_app_fails(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """S-154-7: `pr-gate --json` writes nothing to stderr, so a failed login read through the checkout's item
+    cache is a None the command refuses with exit 2, not a stderr note that the App's questions read
+    unanswered"""
+
+    asked: list[int] = []
+
+    def login(app_id: int, key: Path) -> str:
+        asked.append(app_id)
+        if not key.read_text():
+            raise ShipmillError("GET /app failed")
+        return BOT
+
+    host = Host(lambda top: "romamo", "", login, tmp_path / "home")
+    key = default_key(APP_ID, host.home)
+    key.parent.mkdir(parents=True)
+    key.write_text("")
+    top = tmp_path / "work"
+    top.mkdir()
+    subprocess.run(["git", "init", "-q", str(top)], check=True)
+    capfd.readouterr()
+    assert checkout_app_login(top, APP_ID, "demo/app", host) is None
+    assert capfd.readouterr().err == ""
+    key.write_text("a key")
+    assert checkout_app_login(top, APP_ID, "demo/app", host) == BOT
+    key.write_text("")
+    assert checkout_app_login(top, APP_ID, "demo/app", host) == BOT  # kept: served without asking again
+    assert asked == [APP_ID, APP_ID]
