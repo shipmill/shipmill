@@ -72,6 +72,16 @@ def test_a_file_that_is_no_test_or_that_the_pr_left_alone_is_not_reported(tmp_pa
     assert done.code == 0, done.out + done.err
 
 
+def test_an_untracked_nested_repository_is_no_file_to_read(tmp_path: Path) -> None:
+    # Review of #3970: git lists an untracked nested repository as `nested/`, a folder, not a file
+    root = with_fragments(tmp_path)
+    add(root, "12-a-fix.md", GOOD)
+    git(root, "init", "-q", str(root / "nested"))
+    (root / "nested" / "a.txt").write_text("x\n")
+    done = guard(root, "check", "--base", "main")
+    assert done.code == 0, done.out + done.err
+
+
 @pytest.mark.parametrize(
     ("path", "test"),
     [

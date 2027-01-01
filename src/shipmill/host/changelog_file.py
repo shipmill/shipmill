@@ -59,13 +59,13 @@ class ChangelogFile:
 
     def changed_in(self, folder: str, base: str) -> dict[str, str]:
         """The text of each file under the folder added or changed since base, untracked ones included, by its
-        path in the repo"""
+        path in the repo; a folder git lists, a nested repository or a submodule, is no file to read"""
         if not (self._top / folder).is_dir():
             raise ShipmillError(f"[changelog] fragments names {folder}, which is not a folder in {self._top}")
         under = ("--", f"{folder}/")
         diff = self._git.run("diff", "--name-only", "-z", "--no-renames", "--diff-filter=AM", base, *under)
         untracked = self._git.run("ls-files", "-z", "--others", "--exclude-standard", *under)
-        paths = sorted({path for path in (diff + untracked).split("\0") if path})
+        paths = sorted({path for path in (diff + untracked).split("\0") if path and (self._top / path).is_file()})
         return {path: (self._top / path).read_text(encoding="utf-8", errors="replace") for path in paths}
 
     def branch(self) -> str:
