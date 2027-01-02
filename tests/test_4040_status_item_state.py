@@ -23,6 +23,7 @@ from shipmill.domain.gate.taken_again import Again, AgainOn
 from shipmill.domain.gate.triage_line import issue_of
 from shipmill.domain.gate.watch_row import WatchRow, made
 from shipmill.domain.items import item, item_marks, item_rules
+from shipmill.domain.items.change import Commented
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.item import ItemFacts, MergeState, PullFacts, Rollup
 from shipmill.domain.items.kind import Kind
@@ -199,6 +200,45 @@ def test_s009_66_the_walk_places_an_item_the_cache_keeps_older_facts_of(cache: C
         together(REPO, Kept(later, open=dataclasses.replace(LISTED, at=NOW + 2 * HOUR)), cached=cached(cache))
     )
     assert where(found) == {TRIAGED: "next triage", BUILT: "next build", ANSWERED: "you answer", PULLED: "next land"}
+
+
+APP = Author(BOT, Association.NONE, True)
+
+
+def written_through(tmp_path: Path) -> dict[int, status_items.CachedReading]:
+    """#10 read into the item cache before the walk, reading new, then triaged by the App's implement verdict after
+    it, the verdict reaching the cache through `Cache.apply` as every shipmill write does: the row keeps the read's
+    `read_at`, from before the walk"""
+    forge = Forge()
+    forge.put(issue(TRIAGED))
+    clock = Clock(WALKED - HOUR)
+    kept = Cache(tmp_path / "shipmill", forge, clock, listed_mounts=LOCAL, login=lambda: BOT)
+    try:
+        kept.read([ref(TRIAGED)], max_age=DAY)
+        clock.at = NOW
+        url = f"https://github.com/{REPO}/issues/{TRIAGED}#issuecomment-1001"
+        verdict = verdicts.verdict("implement", repo=REPO)
+        assert kept.apply([Commented(ref(TRIAGED), 1001, APP, verdict, NOW - MINUTE, url)]) == {ref(TRIAGED)}
+        read = kept.known(ref(TRIAGED))
+        assert read is not None and read.read_at == WALKED - HOUR  # a write-through keeps read_at (S-158-32)
+        known = status_items.gathered([ref(TRIAGED)], known_of(kept), BOT)
+        return status_items.readings(known, GateRecord(), NOW, rules(), REPO, BOT)
+    finally:
+        kept.close()
+
+
+def test_s009_66_an_item_written_through_after_the_walk_is_placed_by_its_new_state(tmp_path: Path) -> None:
+    found = written_through(tmp_path)
+    assert found[TRIAGED].state == "NEEDS_PR"
+    now = placed(together(REPO, Kept(BEFORE, open=LISTED), cached=found))
+    assert where(now)[TRIAGED] == "next build"
+
+
+def test_s009_67_a_write_through_after_the_walk_drops_the_earlier_hands_retry(tmp_path: Path) -> None:
+    hands = gate(again={f"ISSUES NEW #{TRIAGED}": Again(AgainOn.TIME, NOW + 3 * HOUR)})
+    now = placed(together(REPO, Kept(BEFORE, open=LISTED), cached=written_through(tmp_path)), gate=hands)
+    (work,) = [w for w in now.next.items if w.ref == ref(TRIAGED)]
+    assert (work.retry_on, work.retry_at, work.retry_when) == (None, None, None)
 
 
 def test_s009_66_a_question_asked_since_is_the_maintainers_step_to_answer(tmp_path: Path) -> None:
