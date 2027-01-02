@@ -135,7 +135,7 @@ from shipmill.store.kept_facts import kept_items, load_kept, load_open
 from shipmill.store.kept_report import load_goals, save_report
 from shipmill.store.launches import RECORD, load_launches
 from shipmill.store.live_sessions import running_of
-from shipmill.store.precheck import load_titles
+from shipmill.store.precheck import load_prechecks, load_titles
 from shipmill.store.session_waits import DECISIONS, load_decisions
 from shipmill.store.token_files import TokenFiles
 
@@ -696,10 +696,24 @@ JOURNAL_TAIL = 256 * 1024  # #3943: the bytes at the end of ticks.jsonl read for
 
 
 def kept_flight(gate: Gate, state: Path | None) -> tuple[InFlight, dt.datetime | None] | None:
-    """#3943: the newest in-flight record the gate kept (spec 048), with the last landed pull request: tick.json's,
-    else that of the newest ticks.jsonl line within its last JOURNAL_TAIL bytes that holds one, as `shipmill
-    history` reads each tick, and when that tick started (#4028), None for a line without it; None without one. A
-    line this release can't read is passed over: the journal is the gate's, and a cut first line is the tail's edge"""
+    """#3943: the newest in-flight record the gate kept (spec 048), with the last landed pull request, and when it was
+    written: the tick's (`ticked_flight`), or precheck.json's flight when its change check, at `checked`, is newer and
+    read a landing (#4032). A tick writes in_flight on QUIET alone, so on a busy gate the tick's lags for hours, while
+    every change check keeps its flight, whatever the tick then did"""
+    ticked = ticked_flight(gate, state)
+    kept = None if state is None else load_prechecks(state)
+    if kept is None or kept.checked is None or kept.flight is None or kept.flight.landed is None:
+        return ticked
+    if ticked is not None and ticked[1] is not None and ticked[1] >= kept.checked:
+        return ticked
+    return kept.flight, kept.checked
+
+
+def ticked_flight(gate: Gate, state: Path | None) -> tuple[InFlight, dt.datetime | None] | None:
+    """#3943: the newest in-flight record a tick kept: tick.json's, else that of the newest ticks.jsonl line within
+    its last JOURNAL_TAIL bytes that holds one, as `shipmill history` reads each tick, and when that tick started
+    (#4028), None for a line without it; None without one. A line this release can't read is passed over: the journal
+    is the gate's, and a cut first line is the tail's edge"""
     if gate.tick is not None and gate.tick.in_flight is not None:
         return gate.tick.in_flight, gate.tick.at
     path = None if state is None else state / TICKS
