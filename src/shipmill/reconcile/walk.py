@@ -140,6 +140,172 @@ class Rows:
         return [r for r in self.rows if r.state in watch_tiers.SWEPT]
 
 
+@dataclass(frozen=True, slots=True)
+class TierRows:
+    """One tier's rows, as read_tier reads them (issue 3824). own: the tier's own read, none for a tier the sweep
+    alone gives; found: own and the sweep's rows of the tier (tier 7 with the plans waiting on the maintainer,
+    S-149-8); mine: the rows whose items the tier takes"""
+
+    own: tuple[WatchRow, ...]
+    found: tuple[WatchRow, ...]
+    mine: tuple[WatchRow, ...]
+
+
+def read_tier(number: int, source: Source, changes: Changes, swept: Sweep) -> TierRows:
+    """Tier number's rows: its own read from the source when it is a tier a walk reads from GitHub (READ), with the
+    sweep's rows of the tier; a sweep row of a kind no longer swept is never one. A tier's read may name an earlier
+    tier's kind (tier 6's DECIDED, relayed with the label off, which tier 4 never reads): it is taken here; the
+    sweep's rows only in their own tier"""
+    own = tuple(source.tier(number, changes)) if number in READ else ()
+    found = own + tuple(r for r in swept.rows if r.state in watch_tiers.SWEPT and tier_of(r) == number)
+    if number == PLAN_TIER:  # S-149-8: the plans waiting on the maintainer, in no tier's kinds: no item
+        found += tuple(r for r in swept.rows if r.state in PLAN_ROWS)
+    mine = tuple(f for f in found if tier_of(f) == number or (f in own and tier_of(f) < number))
+    return TierRows(own, found, mine)
+
+
+def unrecorded(n: int, row: WatchRow, tier: int, held: tuple[Held, ...]) -> None:
+    """A walk without a trace records no held subject"""
+
+
+@dataclass(frozen=True, slots=True)
+class Predicate:
+    """Spec 130, issue 3824: whether a build row may start, as the walk asks start.holds: the questions limit
+    (spec 120), the stack bases (S-130-6), the claim clause (S-130-8) and the room under wip (S-130-9), read from
+    what the walk has read so far (state). pulls: the open pull requests as the clauses read them; handed: the hands
+    the walk began with, a held subject's idle hand among them; met: how a held subject is recorded in the walk's
+    trace (S-141-2), by its number, row and tier and what holds it. It changes state alone: the candidates it held,
+    the issues the questions limit held back, and the held subjects' hands kept or dropped"""
+
+    state: WalkState
+    pulls: tuple[OpenPull, ...] = ()
+    handed: Handed = field(default_factory=Handed)
+    met: Callable[[int, WatchRow, int, tuple[Held, ...]], None] = unrecorded
+
+    def facts(self, item: WatchRow, claim: Claim | None = None, more: int = 0) -> Facts:
+        """Spec 130: what the predicate reads beside a candidate's record: the list read's waits,
+        the questions limit once reached, a claim the walk read, the stack bases' pull requests,
+        the items labelled needs-decision, and the wip room with more build subjects held"""
+        state = self.state
+        listing_read = state.listing
+        listed = {} if listing_read is None else {n: i.blockers for n, i in listing_read.items.items()}
+        # without a list read, the waiting tier's NEEDS_DECISION rows read so far name the items asked
+        listed_asked = (
+            frozenset(waiting_items(state.rows))
+            if listing_read is None
+            else {n for n, i in listing_read.items.items() if i.asked}
+        )
+        # asked is set once the limit is reached, so the limit reads reached exactly then
+        return gather(
+            item.subject,
+            self.pulls,
+            listed_asked,
+            blockers=listed,
+            claim=claim,
+            questions=state.questions,
+            waiting=state.asked or (),
+            wip=state.wip_room(more),
+        )
+
+    def stacks(self, row: WatchRow) -> list[WatchRow]:
+        """S-130-6: each of tier 6's BLOCKED candidates whose only open blockers are stack bases,
+        as the build row `ISSUES UNBLOCKED #N stack on #P`"""
+        found = []
+        for n, record in row.start:
+            asked_of = Candidate(n, record)
+            base = stack_bases(asked_of, self.facts(row))
+            if not base or blocker(asked_of, self.facts(row)):
+                continue
+            notes = "".join(f" stack on #{pr}" for pr in dict.fromkeys(h.pr for h in base))
+            fix = f"/shipmill:github-issue-triage {row.subject}"  # watch_state.py's ISSUES row's fix
+            found.append(WatchRow(ISSUES, row.subject, f"UNBLOCKED #{n}{notes}", True, (), fix, start=((n, record),)))
+        return found
+
+    def hold(self, item: WatchRow, n: int, found: tuple[Held, ...]) -> None:
+        """A held build subject (S-130-12): named with its clauses; its idle hand keeps its mark,
+        save one due after idle_days, whose hand drops (as S-120-2 says)"""
+        state = self.state
+        state.held[n] = found
+        self.met(n, item, tier_of(item), found)
+        if Clause.QUESTIONS in clauses(found):
+            state.back.add(n)
+        key = subject_key(item, n)
+        had = self.handed.hands.get(key)
+        # an idle hand due after idle_days would be handed (S-092-5): held, its hand drops, as
+        # a claimed subject's does, or its being due would make every tick walk; any other
+        # subject stays met, so an idle hand of one keeps its mark
+        if had is not None and had.due(state.now, state.idle_days, state.waited):
+            state.freed.add(key)
+        else:
+            state.met.add(key)
+
+    def starts(self, item: WatchRow) -> WatchRow | None:
+        """Spec 130: a build row less the subjects the start predicate holds, None when it holds
+        every one; each held subject's idle hand keeps its mark, save one due after idle_days,
+        whose hand drops (S-130-12, as S-120-2 says)"""
+        numbers = subjects(item)
+        if not numbers:  # a build row naming no issue: none can be asked, so none starts
+            return None
+        free = []
+        for n in numbers:
+            found = holds(candidate(item, n), self.facts(item), self.state.now)
+            if not found:
+                free.append(n)
+                continue
+            self.hold(item, n, found)
+        if len(free) == len(numbers):
+            return item
+        return cut(item, free) if free else None
+
+    def blocked(self, row: WatchRow, tier: int) -> None:
+        """Tier 6's BLOCKED candidates, no item: each named with what holds it"""
+        for n, record in row.start:
+            if by_record := holds(Candidate(n, record), self.facts(row), self.state.now):
+                self.state.held.setdefault(n, by_record)
+                self.met(n, row, tier, by_record)
+
+    def rows(self, tier: TierRows, number: int) -> list[WatchRow]:
+        """A tier's rows whose items the walk may hand: a build row only for the subjects the start predicate
+        holds nothing for (S-130-12), the questions limit's S-120-2 among its clauses, and each stack of tier 6's
+        BLOCKED candidates a build row (S-130-6); the BLOCKED candidates are named with what holds them"""
+        mine = [*tier.mine, *(s for f in tier.own if f.state == HELD_ISSUES for s in self.stacks(f))]
+        kept = [k for f in mine if (k := self.starts(f) if f.kind in BUILD else f) is not None]
+        for f in tier.own:
+            if f.state == HELD_ISSUES:
+                self.blocked(f, number)
+        return kept
+
+    def claim_of(self, item: WatchRow, n: int) -> Claim | None:
+        """Another holder's claim on a subject; a build subject's only when the start predicate's
+        claim clause holds it (S-130-8), read where a subject would be handed, and then held"""
+        state = self.state
+        claimed_by = state.claim_on(n)
+        if item.kind in BUILD and claimed_by is not None:
+            by_claim = holds(candidate(item, n), self.facts(item, claimed_by), state.now)
+            claimed_by = claimed_by if Clause.CLAIM in clauses(by_claim) else None
+            if claimed_by is not None:
+                state.held[n] = by_claim
+        return claimed_by
+
+    def under_wip(self, item: WatchRow, left: list[int]) -> list[int]:
+        """S-130-9: a build row's free subjects that fit the room left under wip; the rest are held by its clause"""
+        if item.kind not in BUILD or (space := self.state.wip_room()) is None:
+            return left
+        kept = left[: space.left]
+        for n in left[space.left :]:
+            self.hold(item, n, holds(candidate(item, n), self.facts(item, more=len(kept)), self.state.now))
+        return kept
+
+    def wip_held(self) -> Room | None:
+        """S-130-13: the wip room when its clause held every candidate the walk met and the walk
+        holds no build row to hand"""
+        state = self.state
+        found = state.wip_room() if state.wip is not None and state.flying is not None else None
+        if found is None or not state.held or state.holds_build():
+            return None
+        return found if all(Clause.WIP in clauses(h) for h in state.held.values()) else None
+
+
 def finish(
     picks: Sequence[Picked],
     taken: FirstTaken | None,
@@ -327,100 +493,15 @@ def walk(given: WalkInput, trace: dict[int, Met] | None = None) -> Walked:
     skipped: frozenset[str] = frozenset()
     opened: frozenset[int] | None = None  # the numbers the list read open, once read
     ended_waits = dict(given.cleared)  # spec 137: each pull request's latest close of what it waited on
-    # spec 130: the open pull requests as the clauses read them: a stack base's, and the items asked
-    open_pulls = tuple(OpenPull(n, p.branch, p.fork, p.asked) for n, p in changes.pulls.items())
 
-    def facts(item: WatchRow, claim: Claim | None = None, more: int = 0) -> Facts:
-        """Spec 130: what the predicate reads beside a candidate's record: the list read's waits,
-        the questions limit once reached, a claim the walk read, the stack bases' pull requests,
-        the items labelled needs-decision, and the wip room with more build subjects held"""
-        listing_read = state.listing
-        listed = {} if listing_read is None else {n: i.blockers for n, i in listing_read.items.items()}
-        # without a list read, the waiting tier's NEEDS_DECISION rows read so far name the items asked
-        listed_asked = (
-            frozenset(waiting_items(state.rows))
-            if listing_read is None
-            else {n for n, i in listing_read.items.items() if i.asked}
-        )
-        # asked is set once the limit is reached, so the limit reads reached exactly then
-        return gather(
-            item.subject,
-            open_pulls,
-            listed_asked,
-            blockers=listed,
-            claim=claim,
-            questions=questions,
-            waiting=state.asked or (),
-            wip=state.wip_room(more),
-        )
+    def met_held(n: int, row: WatchRow, tier: int, held: tuple[Held, ...]) -> None:
+        meet(n, Walk.HELD, row, tier, held=held)
 
-    def stacks(row: WatchRow) -> list[WatchRow]:
-        """S-130-6: each of tier 6's BLOCKED candidates whose only open blockers are stack bases,
-        as the build row `ISSUES UNBLOCKED #N stack on #P`"""
-        found = []
-        for n, record in row.start:
-            asked_of = Candidate(n, record)
-            base = stack_bases(asked_of, facts(row))
-            if not base or blocker(asked_of, facts(row)):
-                continue
-            notes = "".join(f" stack on #{pr}" for pr in dict.fromkeys(h.pr for h in base))
-            fix = f"/shipmill:github-issue-triage {row.subject}"  # watch_state.py's ISSUES row's fix
-            found.append(WatchRow(ISSUES, row.subject, f"UNBLOCKED #{n}{notes}", True, (), fix, start=((n, record),)))
-        return found
-
-    def hold(item: WatchRow, n: int, found: tuple[Held, ...]) -> None:
-        """A held build subject (S-130-12): named with its clauses; its idle hand keeps its mark,
-        save one due after idle_days, whose hand drops (as S-120-2 says)"""
-        state.held[n] = found
-        meet(n, Walk.HELD, item, tier_of(item), held=found)
-        if Clause.QUESTIONS in clauses(found):
-            state.back.add(n)
-        key = subject_key(item, n)
-        had = handed.hands.get(key)
-        # an idle hand due after idle_days would be handed (S-092-5): held, its hand drops, as
-        # a claimed subject's does, or its being due would make every tick walk; any other
-        # subject stays met, so an idle hand of one keeps its mark
-        if had is not None and had.due(now, given.idle_days, state.waited):
-            state.freed.add(key)
-        else:
-            state.met.add(key)
-
-    def wip_held() -> Room | None:
-        """S-130-13: the wip room when its clause held every candidate the walk met and the walk
-        holds no build row to hand"""
-        found = state.wip_room() if wip is not None and state.flying is not None else None
-        if found is None or not state.held or state.holds_build():
-            return None
-        return found if all(Clause.WIP in clauses(h) for h in state.held.values()) else None
-
-    def predicate(item: WatchRow) -> WatchRow | None:
-        """Spec 130: a build row less the subjects the start predicate holds, None when it holds
-        every one; each held subject's idle hand keeps its mark, save one due after idle_days,
-        whose hand drops (S-130-12, as S-120-2 says)"""
-        numbers = subjects(item)
-        if not numbers:  # a build row naming no issue: none can be asked, so none starts
-            return None
-        free = []
-        for n in numbers:
-            found = holds(candidate(item, n), facts(item), now)
-            if not found:
-                free.append(n)
-                continue
-            hold(item, n, found)
-        if len(free) == len(numbers):
-            return item
-        return cut(item, free) if free else None
-
-    def claim_of(item: WatchRow, n: int) -> Claim | None:
-        """Another holder's claim on a subject; a build subject's only when the start predicate's
-        claim clause holds it (S-130-8), read where a subject would be handed, and then held"""
-        claimed_by = state.claim_on(n)
-        if item.kind in BUILD and claimed_by is not None:
-            by_claim = holds(candidate(item, n), facts(item, claimed_by), now)
-            claimed_by = claimed_by if Clause.CLAIM in clauses(by_claim) else None
-            if claimed_by is not None:
-                state.held[n] = by_claim
-        return claimed_by
+    # spec 130: whether a build row may start; the open pull requests as the clauses read them: a stack base's,
+    # and the items asked
+    starts = Predicate(
+        state, tuple(OpenPull(n, p.branch, p.fork, p.asked) for n, p in changes.pulls.items()), handed, met_held
+    )
 
     def seen_of(
         item: WatchRow, n: int, issues: Mapping[int, dt.datetime], marker: Marker | None
@@ -461,7 +542,7 @@ def walk(given: WalkInput, trace: dict[int, Met] | None = None) -> Walked:
             listed=opened,
             checks={},
             held=tuple(state.held.items()),
-            wip=wip_held(),
+            wip=starts.wip_held(),
         )
 
     for number in KINDS:
@@ -485,32 +566,14 @@ def walk(given: WalkInput, trace: dict[int, Met] | None = None) -> Walked:
                     state.asked = tuple(waiting)  # S-123-5: no build row is read, so none is held back
         if skip and number in LISTED_TIERS:
             continue
-        found: list[WatchRow] = []
-        own: list[WatchRow] = []  # this tier's own read, which may hold an earlier tier's kind
-        if number in READ:
-            own = source.tier(number, changes)
-            found += own
-            state.flying = in_progress(own) if state.flying is None else state.flying
-        found += [r for r in swept.rows if r.state in watch_tiers.SWEPT and tier_of(r) == number]
-        if number == PLAN_TIER:  # S-149-8: the plans waiting on the maintainer, in no tier's kinds: no item
-            found += [r for r in swept.rows if r.state in PLAN_ROWS]
+        tier = read_tier(number, source, changes, swept)
+        if number in READ and state.flying is None:
+            state.flying = in_progress(tier.own)
         state.read.append(number)
-        state.rows += found
-        # A tier's read may name an earlier tier's kind (tier 6's DECIDED, relayed with the label
-        # off, which tier 4 never reads): it is taken here; the sweep's rows only in their own tier
-        mine = [f for f in found if tier_of(f) == number or (f in own and tier_of(f) < number)]
+        state.rows += tier.found
         if questions is not None and number == WAITING_TIER and len(waiting := waiting_items(state.rows)) >= questions:
             state.asked = tuple(waiting)
-        # spec 130: a build row is an item only for the subjects the start predicate holds nothing
-        # for (S-130-12), the questions limit's S-120-2 among its clauses
-        mine += [s for f in own if f.state == HELD_ISSUES for s in stacks(f)]  # S-130-6: a stack is a build row
-        mine = [kept for f in mine if (kept := predicate(f) if f.kind in BUILD else f) is not None]
-        for f in own:  # tier 6's BLOCKED candidates, no item: named with what holds them
-            if f.state == HELD_ISSUES:
-                for n, record in f.start:
-                    if by_record := holds(Candidate(n, record), facts(f), now):
-                        state.held.setdefault(n, by_record)
-                        meet(n, Walk.HELD, f, number, held=by_record)
+        mine = starts.rows(tier, number)
         items = order(f for f in mine if (f.agent and f.state not in LANDING) or (given.lands and f.state in LANDING))
         issues = source.issues(past) if (past := past_issues(items, changes, handed, now, retry)) else {}
         woke = source.waited(late) if (late := past_subjects(items, handed, now, retry)) else {}
@@ -558,7 +621,7 @@ def walk(given: WalkInput, trace: dict[int, Met] | None = None) -> Walked:
                     n,
                     handed.hands.get(key),
                     seen_of(item, n, issues, woke.get(n)),
-                    partial(claim_of, item),
+                    partial(starts.claim_of, item),
                 )
                 if got.by is TakenBy.PICKED:  # spec 116: an earlier item of this walk holds it
                     continue
@@ -587,12 +650,7 @@ def walk(given: WalkInput, trace: dict[int, Met] | None = None) -> Walked:
                 left.append(n)
                 if got.days is not None:
                     due.append((n, got.days))
-            if item.kind in BUILD and (space := state.wip_room()) is not None:
-                # S-130-9: the build subjects past the room left under wip are held by its clause
-                over = left[space.left :]
-                left = left[: space.left]
-                for n in over:
-                    hold(item, n, holds(candidate(item, n), facts(item, more=len(left)), now))
+            left = starts.under_wip(item, left)  # S-130-9: the build subjects past the room left are held
             # S-116-9: one subject per session with max_sessions above 1, each next one its own item
             for chosen in [[n] for n in left] if given.one_each else [left] if left else []:
                 whole = len(chosen) == len(numbers)
@@ -622,5 +680,5 @@ def walk(given: WalkInput, trace: dict[int, Met] | None = None) -> Walked:
         listed=opened,
         checks=state.checks,
         held=tuple(state.held.items()),
-        wip=wip_held(),
+        wip=starts.wip_held(),
     )
