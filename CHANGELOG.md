@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.474.0] - 2027-01-02
+
+### Changed
+
+- Status: `next` lists what the gate can take now first, in the gate's order, then what waits for a retry, the earliest first, so items waiting hours for a retry no longer fill the first entries; every `shipmill status` command the answer prints names its repository; a pull request in `next` and `waits on others` is linked as `/pull/N`; `running` says `no gate session (workflow runs not read; ...)` when the runs weren't read; and the text says a step its kind shares once, a wait for a retry that `next` shows once, and a goal's title in short outside `--section goals` (#4036)
+
+### Added
+
+- Status: `next` in `--json` has `now` and `waits_for_retry`, how many of its total can be taken now and how many wait for a retry, which the text's heading says too, and each item of `next` and `waits_on_others` has its `url`, as those of `waits_on_you` have (#4036)
+
 ## [0.473.0] - 2027-01-02
 
 ### Changed
@@ -6913,7 +6923,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.473.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.474.0...HEAD
+[0.474.0]: https://github.com/shipmill/shipmill/compare/v0.473.0...v0.474.0
 [0.473.0]: https://github.com/shipmill/shipmill/compare/v0.472.0...v0.473.0
 [0.472.0]: https://github.com/shipmill/shipmill/compare/v0.471.0...v0.472.0
 [0.471.0]: https://github.com/shipmill/shipmill/compare/v0.470.1...v0.471.0
