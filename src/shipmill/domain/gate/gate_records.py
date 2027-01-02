@@ -678,20 +678,22 @@ def hand_held(
     number: int, hand: Hand, live: Collection[str], now: dt.datetime, retry: dt.timedelta, idle_days: int
 ) -> HandedPull | None:
     """S-138-10: when the hand of pull request number falls due: while its session runs, when
-    live names it; for an idle hand (D-111), until the item its waits names changes, else its at
-    plus idle_days (not 0) until it was handed on time (wake, S-092-5), and until it changes
-    after; else its backoff's until (D-100) or its at plus retry_hours, as Hand.retried reads
-    it. None for a hand that no longer holds its pull request, its time passed"""
+    live names it; else the time `taken_again` gives (#4032), the line reading nothing of the
+    pull request since the hand: for an idle hand (D-111), until the item its waits names
+    changes, else when it is handed on time after idle_days (not 0) until it was (wake, S-092-5),
+    and until it changes after; else the end of its hold, its backoff's until (D-100) or its at
+    plus retry_hours. None for a hand that no longer holds its pull request, its time passed"""
+    # taken_again reads this module's hands, so it is imported where it is used
+    from shipmill.domain.gate.taken_again import AgainOn, taken_again, unread
+
     if hand.session in live:
         return HandedPull(number, None, HandWhy.RUNNING)
+    again = taken_again(hand, now, retry, idle_days, unread(hand))
+    if again.on is AgainOn.NOW:
+        return None
     if hand.idle:
-        if hand.waits is not None:
-            return HandedPull(number, None, HandWhy.IDLE, hand.waits)
-        if hand.wake or idle_days == 0:
-            return HandedPull(number, None, HandWhy.IDLE)
-        return HandedPull(number, hand.at + dt.timedelta(days=idle_days), HandWhy.IDLE)
-    due = hand.retried(retry)
-    return HandedPull(number, due, HandWhy.RETRY) if now < due else None
+        return HandedPull(number, again.at, HandWhy.IDLE, again.waits if again.at is None else None)
+    return None if again.earliest is None else HandedPull(number, again.earliest, HandWhy.RETRY)
 
 
 def handed_pulls(

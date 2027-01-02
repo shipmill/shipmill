@@ -632,7 +632,7 @@ def gate_waits(repo: str, gate: Gate, state: Path, host: Host, now: dt.datetime)
         paused = watch_waits.paused_rows(credential, found, token, retry, now, key=key is not None)
     hosted = watch_files.host_pauses(pauses.parent.parent / watch_files.HOST_PAUSES)
     return (
-        *watch_waits.idle_rows(hands, now, days, {}),
+        *watch_waits.idle_rows(hands, now, days, {}, dt.timedelta(hours=retry)),
         *paused,
         *watch_waits.host_paused_rows(hosted),
         *(watch_waits.retry_rows(hands, last, now) if hands else []),

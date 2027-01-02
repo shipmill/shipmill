@@ -29,6 +29,8 @@ REWORDED = {
     "until alone": "PRS_OPEN #1: only a hand whose session ended error, with errors, has until",
     "until not a time": "PRS_OPEN #1: Invalid isoformat string: 'x'",
 }
+# #4032: an idle hand whose time to be handed again passed before NOW is handed on the next walk, as taken_again says
+RETIMED = {"all: idle, 3 days": ("2026-12-23 10:00 UTC", "on the next walk")}
 
 
 def test_s169_28_every_row_prints_and_reads_in_the_gate_as_the_previous_release_had_it() -> None:
@@ -52,7 +54,9 @@ def test_s169_28_a_start_record_prints_as_triage_gave_it_or_is_refused() -> None
 def test_s169_28_the_gates_hands_give_the_rows_they_gave_and_a_broken_file_is_refused(tmp_path: Path) -> None:
     found = fixture.hands(tmp_path)
     assert found.keys() == EXPECTED["hands"].keys()
-    changed = {k: v for k, v in found.items() if v != EXPECTED["hands"][k]}
+    changed = {k: v for k, v in found.items() if v != EXPECTED["hands"][k] and k not in RETIMED}
+    for name, (was, now) in RETIMED.items():
+        assert found[name] == json.loads(json.dumps(EXPECTED["hands"][name]).replace(was, now))
     assert {k.rsplit(": ", 1)[0] for k in changed} == set(REWORDED)
     for name, said in changed.items():
         assert EXPECTED["hands"][name].startswith("refused: error: <folder>/handed.json: ")
