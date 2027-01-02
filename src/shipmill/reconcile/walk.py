@@ -140,6 +140,77 @@ class Rows:
         return [r for r in self.rows if r.state in watch_tiers.SWEPT]
 
 
+# the first item a walk found taken: its row, the hand that took it, the key of its first subject, and
+# the claim that took that subject (spec 102), the hand then None
+type FirstTaken = tuple[WatchRow, Hand | None, str | None, Claim | None]
+
+
+def finish(
+    picks: Sequence[Picked],
+    taken: FirstTaken | None,
+    *,
+    tiers: tuple[int, ...],
+    rows: tuple[WatchRow, ...],
+    swept: Sweep,
+    handed: Handed,
+    claims_until: dt.datetime | None,
+    questions: Questions | None,
+    kept: frozenset[str],
+    listed: frozenset[int] | None,
+    checks: Mapping[str, str],
+    held: tuple[tuple[int, tuple[Held, ...]], ...],
+    wip: Room | None,
+) -> Walked:
+    """What a walk found, built by field names in one place (issue 3824). A walk that stopped at
+    the items it holds (picks, in walk order) hands the first and names the rest in more (spec 116);
+    one that held none read every tier and names the first item it found taken, if any, with the
+    new head whose checks that item's subject waits on (S-137-11). The rest of the fields are as
+    the walk left them, handed with the hands the caller kept"""
+    if picks:
+        first, *rest = picks
+        return Walked(
+            item=first.item,
+            tier=first.tier,
+            taken=None,
+            hand=None,
+            tiers=tiers,
+            rows=rows,
+            swept=swept,
+            cut=first.cut,
+            handed=handed,
+            idle=first.idle,
+            claims_until=claims_until,
+            questions=questions,
+            kept=kept,
+            listed=listed,
+            more=tuple(rest),
+            held=held,
+            wip=wip,
+        )
+    item, hand, subject, claim = (None, None, None, None) if taken is None else taken
+    return Walked(
+        item=None,
+        tier=None,
+        taken=item,
+        hand=hand,
+        tiers=tiers,
+        rows=rows,
+        swept=swept,
+        subject=subject,
+        cut=(),
+        handed=handed,
+        idle=(),
+        claim=claim,
+        claims_until=claims_until,
+        questions=questions,
+        kept=kept,
+        listed=listed,
+        checks=None if subject is None else checks.get(subject),
+        held=held,
+        wip=wip,
+    )
+
+
 def walk(given: WalkInput, trace: dict[int, Met] | None = None) -> Walked:
     """Read the tiers in order and stop at the first item not handed within retry: tiers 1, 3,
     4, and 6 from their own read, tier 2 from its read and the sweep's BOT_STALLED, 5 and 7
@@ -255,7 +326,7 @@ def walk(given: WalkInput, trace: dict[int, Met] | None = None) -> Walked:
     opened: frozenset[int] | None = None  # the numbers the list read open, once read
     waited = dict(given.waited)
     rows: list[WatchRow] = []
-    taken: tuple[WatchRow, Hand | None, str | None, Claim | None] | None = None
+    taken: FirstTaken | None = None
     marked: dict[str, ItemRef | None] = {}
     met: set[str] = set()  # the subjects this walk met
     found_claims: list[Mapping[int, Claim]] = []  # spec 102: the claims, once read
@@ -385,23 +456,18 @@ def walk(given: WalkInput, trace: dict[int, Met] | None = None) -> Walked:
 
     def stop_here() -> Walked:
         """The walk stopped at the items it holds: the first is the item it hands (spec 116)"""
-        first, *rest = picks
-        return Walked(
-            first.item,
-            first.tier,
+        return finish(
+            picks,
             None,
-            None,
-            tuple(read),
-            tuple(rows),
-            swept,
-            cut=first.cut,
+            tiers=tuple(read),
+            rows=tuple(rows),
+            swept=swept,
             handed=ending(handed.marked(marked).unmarked(unmet(handed, met, changes))),
-            idle=first.idle,
             claims_until=lapse(),
             questions=limit(),
             kept=skipped,
             listed=opened,
-            more=tuple(rest),
+            checks={},
             held=tuple(held.items()),
             wip=wip_held(),
         )
@@ -576,28 +642,20 @@ def walk(given: WalkInput, trace: dict[int, Met] | None = None) -> Walked:
                 taken = taken or (item, first[1], first[0], first[2])
     if picks:  # spec 116: the tiers ended before the walk held room items
         return stop_here()
-    first_item, hand, taken_key, claim = (None, None, None, None) if taken is None else taken
     # a walk that read every tier met every item: an idle hand it didn't meet is no item's now
     marks = handed.marked(marked)
-    ending_hands = ending(Handed({k: h for k, h in marks.hands.items() if not h.idle or k in met}))
-    return Walked(
-        None,
-        None,
-        first_item,
-        hand,
-        tuple(read),
-        tuple(rows),
-        swept,
-        taken_key,
+    return finish(
         (),
-        ending_hands,
-        (),
-        claim,
-        lapse(),
-        limit(),
-        skipped,
-        opened,
-        checks=None if taken_key is None else checks.get(taken_key),
+        taken,
+        tiers=tuple(read),
+        rows=tuple(rows),
+        swept=swept,
+        handed=ending(Handed({k: h for k, h in marks.hands.items() if not h.idle or k in met})),
+        claims_until=lapse(),
+        questions=limit(),
+        kept=skipped,
+        listed=opened,
+        checks=checks,
         held=tuple(held.items()),
         wip=wip_held(),
     )
