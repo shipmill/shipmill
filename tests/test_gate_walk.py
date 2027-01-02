@@ -389,10 +389,11 @@ def test_s046_3_the_change_check_costs_2_points() -> None:
     assert worst_case_points(sample) == 2  # 30 x (1 + 2 + 2) requests
     query = change_query(tuple(CONNECTIONS))
     # S-160-23 (#2960): each open pull request's comments, for its waits-on pairs and its reading's
-    # bind, add 20 requests to 135: 155 is 2 points
+    # bind, add 20 requests to 135: 155 is 2 points. #4033: each open incident's comments, for who holds it, add 20
+    # more: 175 is still 2 points
     assert worst_case_points(query) == 2
     fifty = re.sub(rf"(\b(?:updated|pulls|incidents): \w+\([^()]*first: ){CHANGE_PAGE}\b", r"\g<1>50", query)
-    assert fifty.count("first: 50") == 3 + 3 and worst_case_points(fifty) == 4
+    assert fifty.count("first: 50") == 3 + 3 and worst_case_points(fifty) == 5
 
 
 def test_s046_3_more_than_20_open_pull_requests_are_read_over_pages() -> None:

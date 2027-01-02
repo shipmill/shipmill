@@ -10,6 +10,7 @@ import subprocess
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +39,7 @@ from shipmill.domain.items import label_registry
 from shipmill.domain.items.item_rules import DECIDED_LABEL, Comment, comment_tuples
 from shipmill.domain.items.item_text import GHOST, Ref
 from shipmill.forge import whole_reads
+from shipmill.forge.change_check import INCIDENT_FACTS
 from shipmill.forge.gh_call import GH_FIELDS
 from shipmill.forge.item_facts import PULL_DEPENDS, complete_thread, pull_depends, written_node
 from shipmill.forge.triage_queries import states_query
@@ -117,6 +119,38 @@ def fetch_issues(read: Read, repo: str, *filters: str, state: str = "open") -> l
         )
         for i in found
     ]
+
+
+def fetch_incidents(read: Read, repo: str, label: str) -> list[Issue]:
+    """The open issues with the incident label, as fetch_issues lists them, each with its node as the change
+    check's query reads it (INCIDENT_FACTS: its author's type and association, its body and its whole thread), from
+    one GraphQL query per COMMENTS_CHUNK of them, so the triage rules read who holds it (#4033); none without one"""
+    found = fetch_issues(read, repo, "--label", label)
+    wanted = sorted({i.number for i in found})
+    owner, _, name = repo.partition("/")
+    fields = f"... on Issue {{ number title createdAt {INCIDENT_FACTS} labels(first: 100) {{ nodes {{ name }} }} }}"
+    nodes: dict[int, dict[str, Any]] = {}
+    for start in range(0, len(wanted), COMMENTS_CHUNK):
+        chunk = wanted[start : start + COMMENTS_CHUNK]
+        items = graphql(read, repo, " ".join(f"n{n}: issueOrPullRequest(number: {n}) {{ {fields} }}" for n in chunk))
+        for n in chunk:
+            item = items.get(f"n{n}")
+            if not isinstance(item, dict):
+                raise WatchRefused(f"{repo}#{n} is no issue GitHub's GraphQL reads")
+            complete_thread(item, (owner, name), gh_thread_read(read))  # #2960: its older comments
+            nodes[n] = item
+    return [replace(i, node={**listed_node(i), **nodes[i.number]}) for i in found]
+
+
+def listed_node(issue: Issue) -> dict[str, Any]:
+    """What the list gave of an issue, as its node spells it, under what its node's read gives"""
+    return {
+        "number": issue.number,
+        "title": issue.title,
+        "body": issue.body,
+        "createdAt": issue.created.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "labels": {"nodes": [{"name": label} for label in issue.labels]},
+    }
 
 
 def default_branch(read: Read, repo: str) -> str:

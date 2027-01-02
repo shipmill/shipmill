@@ -129,6 +129,18 @@ def tier_rows(tmp_path: Path) -> list[dict[str, Any]]:
         "author": "alice",
         "labels": ["incident"],
         "closing_prs": [],
+        # #4033: the issue's node as the change check's query read it, a maintainer's
+        "node": {
+            "number": 9,
+            "title": "staging is down",
+            "body": "",
+            "createdAt": "2026-10-27T10:00:00Z",
+            "lastEditedAt": None,
+            "author": {"__typename": "User", "login": "alice"},
+            "authorAssociation": "OWNER",
+            "labels": {"nodes": [{"name": "incident"}]},
+            "comments": {"pageInfo": {"hasPreviousPage": False, "startCursor": None}, "nodes": []},
+        },
     }
     failed = {
         "workflow": WORKFLOW,

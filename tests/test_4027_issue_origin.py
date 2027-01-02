@@ -39,7 +39,7 @@ from shipmill.domain.release.release_marks import proposal as proposal_pair
 from shipmill.forge import item_facts
 from shipmill.ops import upgrade_issue
 from shipmill.ops.release_proposal import propose
-from shipmill.ops.status_report import REVIEW_OUTSIDER
+from shipmill.ops.status_report import REVIEW_INCIDENT, REVIEW_OUTSIDER
 from shipmill.policy.autonomy import Autonomy
 from shipmill.store.gate_snapshot import SNAPSHOT
 from shipmill.store.kept_report import save_report
@@ -380,7 +380,10 @@ def test_the_workflow_bots_issue_less_any_mark_is_an_outsiders_in_the_three_comm
     found = shown(tmp_path, item, capsys)
     assert (found["state"], found["holder"]) == ("UNTRUSTED", "maintainer")
     where = placed(tmp_path, item, *NAMING)  # F-1, F-3, F-4: whatever a row of the watch names it for
-    assert (where["group"], where["said"]) == ("waits_on_you", REVIEW_OUTSIDER)
+    # #4033: one with the incident label is said so, so a real incident isn't lost
+    labelled = any(found["name"] == "incident" for found in item["labels"]["nodes"])
+    review = REVIEW_INCIDENT if labelled else REVIEW_OUTSIDER
+    assert (where["group"], where["said"]) == ("waits_on_you", review)
     assert (where["action"], where["outsider"]) == ("do", True)
 
 

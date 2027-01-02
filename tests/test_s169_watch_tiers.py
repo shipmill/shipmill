@@ -69,6 +69,18 @@ INCIDENT = {
     "author": "app",
     "labels": ["incident"],
     "closing_prs": [],
+    # #4033: the issue's node as the change check's query read it, a maintainer's
+    "node": {
+        "number": 5,
+        "title": "staging is down",
+        "body": "",
+        "createdAt": "2026-12-24T00:00:00Z",
+        "lastEditedAt": None,
+        "author": {"__typename": "User", "login": "app"},
+        "authorAssociation": "OWNER",
+        "labels": {"nodes": [{"name": "incident"}]},
+        "comments": {"pageInfo": {"hasPreviousPage": False, "startCursor": None}, "nodes": []},
+    },
 }
 
 
