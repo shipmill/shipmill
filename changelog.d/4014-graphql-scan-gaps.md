@@ -1,0 +1,3 @@
+### Fixed
+
+- The GraphQL schema test finds a query written with no keyword (`{ viewer { login } }`, whole or built in pieces) and handed to `graphql_or_unreadable`, `graphql_cmd`, a `gh_graphql` helper or any other sender, so such a new query fails the test by name; it fails too on a sender added to the source that its list lacks. Its relaxation of GitHub's overlapping-fields rule no longer lets two different fields under one key through (`... on Issue { x: title } ... on PullRequest { x: number }`), and the registry reads each query constant by its attribute, so the test map selects the test when only a constant changes (#4014)
