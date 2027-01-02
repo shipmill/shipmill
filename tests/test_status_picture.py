@@ -681,11 +681,11 @@ def test_s009_18_each_item_has_its_own_link_never_a_search() -> None:
         f"    answer: {URL}/issues/6",
         f"      answer its question; read it: gh issue view 6 -R {REPO} --json title,body,comments",
         f"    answer: {URL}/pull/9",
-        f"      answer its question; read it: gh pr view 9 -R {REPO} --json title,body,comments",
+        f"      read it: gh pr view 9 -R {REPO} --json title,body,comments",  # #4036: its kind's step is said above
         "  waits on others: 1 (1 person)",
-        f"    {URL}/issues/7 waits on person",
+        f"    {URL}/pull/7 waits on person",  # #4036: a pull request's own link
         "  next: 4 (1 land, 2 triage, 1 build)",
-        f"    land: {URL}/issues/8",
+        f"    land: {URL}/pull/8",
         f"    triage: {URL}/issues/1",
         f"    build: {URL}/issues/4",
         f"    triage: {URL}/issues/5",
