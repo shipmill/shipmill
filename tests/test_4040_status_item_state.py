@@ -16,6 +16,8 @@ from shipmill.commands import status
 from shipmill.commands.item_read import ReadSettings, kept_rules
 from shipmill.domain.author import Association, Author
 from shipmill.domain.errors import ShipmillError
+from shipmill.domain.gate.gate_records import End, Hand, Handed
+from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.kept_report import Kept, KeptReport, KeptWalk, Open
 from shipmill.domain.gate.status_report import Report, StepAction, UnplacedItems
 from shipmill.domain.gate.status_schema import DEFS, schema
@@ -41,6 +43,7 @@ from shipmill.ops.status_report import Pull, report
 from shipmill.policy.triage_settings import TriageSettings
 from shipmill.store.answers import ANSWER_AGE
 from shipmill.store.cache import Cache, NoReads
+from shipmill.store.gate_records import HANDED, save_handed
 from shipmill.store.kept_report import save_report
 from shipmill.views.status import answer as answer_text
 
@@ -416,3 +419,16 @@ def test_s009_69_a_plain_status_makes_no_more_github_calls_than_before(tmp_path:
     assert runs[False][1] == {f"{WEB}#4": "triage"}  # as the walk left it
     assert runs[True][1] == {f"{WEB}#4": "build"}  # as the item cache has it now
     assert runs[True][0] == runs[False][0]  # the same GitHub calls, through the injected runner
+
+
+def test_s009_67_the_machinery_section_names_no_retry_of_the_earlier_states_hand(tmp_path: Path) -> None:
+    """#4 handed while new and triaged since: `--section machinery` is the part as the whole answer has it (S-009-43),
+    so it names no retry of the earlier state's hand either"""
+    root = world(tmp_path, True)
+    held = Hand(GateSession("s0"), harness.NOW - HOUR, ended=End.ERROR, errors=1, until=harness.NOW + 23 * HOUR)
+    save_handed(root / ".git" / "shipmill" / HANDED, Handed({"ISSUES NEW #4": held}))
+    given, _ = no_live(tmp_path)
+    whole = harness.shipmill(given, "--repo", str(root), "status", "--json").answer
+    assert [(w["ref"], w["kind"], w["retry_at"]) for w in whole["next"]["items"]] == [(f"{WEB}#4", "build", None)]
+    part = harness.shipmill(given, "--repo", str(root), "status", "--section", "machinery", "--json").answer
+    assert part["machinery"] == whole["machinery"]

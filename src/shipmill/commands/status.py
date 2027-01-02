@@ -1017,8 +1017,9 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
             except ShipmillError as exc:
                 notes.append(f"what the gate waits on wasn't read: {first_line(exc)}")
             readings: Mapping[int, CachedReading] = {}
-            # #4040: an item's state is the one `items show` gives, by the roles the placing reads anyway (S-009-69)
-            if here and needs.maintainer:
+            # #4040: an item's state is the one `items show` gives, by the roles the placing reads anyway (S-009-69);
+            # the machinery too, whose notices name the retries of the items handed out (S-009-43, S-009-67)
+            if here and (needs.maintainer or (needs.machinery and bool(gate.hands))):
                 readings = item_readings(repo, top, state, kept.open, bot, settings, flags(), host, notes)
             found = from_kept(repo, kept, loop, checked_tag(git, top, kept.walk), readings)
         else:
