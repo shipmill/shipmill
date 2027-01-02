@@ -26,7 +26,7 @@ def test_a_hand_with_no_number_keeps_its_time_beside_a_pull_requests() -> None:
     rows = (BOT, OPEN, retry(bot), retry("PRS_OPEN #8", "2026-10-08 08:00"))
     found = report(facts(*rows, pulls=[OPEN_PULL], gate=held)).machinery.notices
     (notice,) = [n for n in found if n.refs == (ref(8),)]
-    assert "after 2026-10-08 02:00 UTC" in notice.what and "after 2026-10-08 08:00 UTC" in notice.what
+    assert "after 2026-10-08 02:00Z" in notice.what and "after 2026-10-08 08:00Z" in notice.what
     assert notice.retry_at == FIRST
 
 
