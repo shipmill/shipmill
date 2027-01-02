@@ -269,7 +269,7 @@ def test_s158_17_the_cli_exits_0_with_a_link_unread_and_2_with_n_unread(
     checkout: Path, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
     forge.broken.add(ref(PULL))
-    assert run(checkout, forge, str(ISSUE)) == 0
+    assert run(checkout, forge, str(ISSUE), "--view", "tree") == 0  # #4046: the whole graph, #9 a link's link
     found = json.loads(capsys.readouterr().out)  # spec 162: the graph, JSON off a terminal
     assert found["root"] == f"{REPO}#4" and found["nodes"][f"{REPO}#4"]["open"] is True
     assert found["nodes"][f"{REPO}#9"]["unread"] == f"{REPO}#9 can't be read: HTTP 502"

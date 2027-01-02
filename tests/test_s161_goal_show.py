@@ -159,10 +159,12 @@ def top(found: ItemGraph) -> Node:
 
 
 def said(found: ItemGraph) -> tuple[str | None, Holder | None, str]:
-    """The goal's state, holder and needs, its take's one `goal` entry's clears"""
+    """The goal's state, holder and needs, its take's one `goal` entry shown as its one condition
+    (spec 162 section 9), its holder that condition's `who`"""
     node = top(found)
-    assert node.take is not None and [b.clause for b in node.take.because] == ["goal"]
-    return node.state, node.holder, node.needs[0]
+    (condition,) = node.conditions
+    assert condition.on is None and condition.who is node.holder and node.ready is False
+    return node.state, node.holder, condition.missing
 
 
 def plans(found: ItemGraph) -> list[ItemRef]:
@@ -297,7 +299,8 @@ def test_s162_15_an_unlabelled_pair_and_an_accept_relay_link_nothing(
     forge.put(issue(43, labels=label.Labels.of(["goal-plan"]), body=body(f"{visible}\n{line}")))
     found = show(cache, direction)
     assert plans(found) == [] and projects(found) == []
-    assert said(found) == ("GOAL_WRITTEN", None, "no open plan")
+    # S-162-35 (#4046): the holder is its condition's `who`, nobody's with no open plan
+    assert said(found) == ("GOAL_WRITTEN", Holder.NOBODY, "no open plan")
 
 
 def test_s162_15_the_goals_take_carries_goal_states_state_holder_and_needs(
@@ -308,9 +311,6 @@ def test_s162_15_the_goals_take_carries_goal_states_state_holder_and_needs(
     forge.put(plan(40))
     found = show(cache, direction)
     assert said(found) == ("GOAL_WRITTEN", Holder.MAINTAINER, "plan #40 reads NEEDS_DECISION")
-    take = top(found).take
-    assert take is not None and (take.answer.value, take.action.value, take.when) == ("no", "none", None)
-    assert take.because[0].who is Holder.MAINTAINER and take.because[0].on is None
     met = show(cache, direction, "G-2")
     assert (top(met).state, top(met).holder, top(met).open) == ("GOAL_MET", None, False)
     assert said(show(cache, direction, "G-4")) == ("GOAL_OVERDUE", Holder.AGENT, "past 2026-12-01; no open plan")
@@ -333,9 +333,10 @@ def test_s162_10_a_goals_member_is_held_by_the_wip_clause_as_items_show_n_holds_
         return lambda facts: record if facts.number == 70 else None
 
     found = show(cache, direction, start_of=start_of, limits=item_answer.Limits(wip=1))
-    take = found.nodes[ref(70)].take
-    assert take is not None and (take.answer.value, take.action.value) == ("no", "build")
-    assert [b.clause for b in take.because] == ["wip"]
+    # section 9: the wip clause is the gate's queue's, so the member reads ready with no condition, as
+    # `items show 70` reads it (S-162-29)
+    member = found.nodes[ref(70)]
+    assert (member.ready, member.conditions, member.truncated) == (True, (), False)
 
 
 def test_s162_17_items_show_g_n_prints_the_goals_graph_as_json_and_text(
@@ -347,19 +348,18 @@ def test_s162_17_items_show_g_n_prints_the_goals_graph_as_json_and_text(
     assert list(record) == ["ok", "command", "root", "as_of", "nodes", "edges", "detail"]
     assert record["root"] == f"{REPO} G-1" and record["detail"]["by"] == "2027-06-30"
     goal = record["nodes"][f"{REPO} G-1"]
-    assert (goal["state"], goal["holder"], goal["needs"]) == (
+    assert (goal["state"], goal["holder"], goal["conditions"], goal["url"]) == (
         "GOAL_WRITTEN",
         "maintainer",
-        ["plan #40 reads NEEDS_DECISION"],
+        [{"missing": "plan #40 reads NEEDS_DECISION", "on": None, "who": "maintainer"}],
+        None,
     )
-    assert {"src": f"{REPO}#40", "dst": f"{REPO} G-1", "type": "part_of", "clears": None, "cycle": False} in record[
-        "edges"
-    ]
+    assert {"src": f"{REPO}#40", "dst": f"{REPO} G-1", "type": "part_of", "cycle": False} in record["edges"]
     assert not {"plans", "projects"} & set(json.dumps(record).split('"'))
     assert run(checkout, forge, direction, "G-1", "--text") == 0
     text = capsys.readouterr().out
-    assert text.startswith(f"{REPO} G-1 goal GOAL_WRITTEN maintainer take=no/none Releases go out on their own")
-    assert "members:\n  part_of #40 NEEDS_DECISION maintainer take=" in text
+    assert text.startswith(f"{REPO} G-1 goal GOAL_WRITTEN maintainer ready=no Releases go out on their own")
+    assert "members:\n  part_of #40 NEEDS_DECISION maintainer ready=" in text
     assert text.endswith("by: 2027-06-30\n") and "cache" not in text
 
 

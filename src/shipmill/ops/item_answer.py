@@ -3,8 +3,9 @@ moves it, from the cached facts alone (a Reader, `docs/foundation.md`), as the i
 162; `claim N --build` and `progress N --holds` read it too, live.
 
 It asks its `domain.items.source.ItemSource` for N and every item N's links reach, derives their readings
-with `domain.items.walk.derive` from those facts, the gate's own record (`tick.json`, `handed.json`) and
-the clock, and places N's holder with `domain.items.walk.chain`. It never runs `pr_gate.py` and never walks
+with `domain.items.walk.derive` from those facts, the gate record it is given and the clock (`items show`
+gives an empty one, `claim N --build` the gate's own, spec 162 section 9), and works out each node's
+holder from its conditions, calling no `domain.items.walk.chain`. It never runs `pr_gate.py` and never walks
 (S-158-11): a pull request's verdict is the one `pr_gate.py` kept whose key still matches, from
 its `VerdictStore` alone, with the land window applied on read (spec 159, section 5). It opens no
 store and reads no forge (S-158-24, S-159-15): `commands/items_show.py` builds each adapter and
@@ -28,20 +29,32 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import start, start_record
 from shipmill.domain.gate.claim import Claim
 from shipmill.domain.gate.triage_line import note_waits
-from shipmill.domain.items import graph_build, label, label_registry, readings
+from shipmill.domain.items import graph_build, item_marks, label, label_registry, readings
 from shipmill.domain.items.command_marks import remark_holds
 from shipmill.domain.items.goal import DirectionReads, DirectionTree, GoalFacts, KeptDirection
 from shipmill.domain.items.goal_state import goal_state
-from shipmill.domain.items.graph import Detail, Edge, EdgeType, ItemGraph, Node, Take
+from shipmill.domain.items.graph import (
+    ClosedShown,
+    Detail,
+    Edge,
+    EdgeType,
+    ItemCondition,
+    ItemGraph,
+    Node,
+    Outcome,
+    PullShown,
+    Take,
+)
+from shipmill.domain.items.graph import conditions_of as conditions_of_take
 from shipmill.domain.items.holder import Holder
-from shipmill.domain.items.item import Closed, ItemFacts, TextFacts
-from shipmill.domain.items.item_marks import goal_of
+from shipmill.domain.items.item import Closed, ItemFacts, MergeState, TextFacts
+from shipmill.domain.items.item_rules import newest_trusted
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.listing import Listing
 from shipmill.domain.items.source import AS_IS, ItemSource, Known, Unread
 from shipmill.domain.items.state import Derivation, Rules, Triaged
 from shipmill.domain.items.verdict import QUEUED, BaseHead, StoredVerdict, VerdictKey, VerdictStore
-from shipmill.domain.items.walk import GateRecord, Reading, Walk, chain, derive
+from shipmill.domain.items.walk import GateRecord, Reading, Walk, derive
 from shipmill.domain.items.window import queued
 from shipmill.domain.marks import plan_marks, thread_marks
 from shipmill.domain.marks.codec import CommentRef, Marker
@@ -191,6 +204,7 @@ class ShownVerdict:
     judged_at: dt.datetime
     queued: tuple[str, ...] = ()  # spec 162 section 3: the `queued:` lines' texts, a QUEUED one's
     opens: dt.datetime | None = None  # the land window's next opening, a QUEUED one's
+    stored: str = ""  # the word `pr_gate.py` stored, before the window is applied (S-162-30)
 
     def record(self) -> dict[str, object]:
         return {
@@ -280,13 +294,13 @@ def applied(stored: StoredVerdict, window: LandWindow | None, now: dt.datetime) 
     lines = queued(seen, stored.held, now) if seen is not None else ()
     number, word, rest = (stored.lines[0].split(" ", 2) + ["", ""])[:3]
     if stored.word != "READY" or not lines or word != "READY":
-        return ShownVerdict(stored.word, stored.lines, refusals, stored.judged_at)
+        return ShownVerdict(stored.word, stored.lines, refusals, stored.judged_at, stored=stored.word)
     first = f"{number} {QUEUED} {rest}"  # pr_gate.py's first line: `#N <word> state=...`
     held = tuple(Refusal(HOLD_CODES[line.hold], line.text, None, Next.GATE).as_dict() for line in lines)
     shown = (first, *stored.lines[1:], *(f"  queued: {line.text}" for line in lines))
     texts = tuple(line.text for line in lines)
     opens = None if seen is None else seen.opens if seen.opens is not None else seen.next_merge
-    return ShownVerdict(QUEUED, shown, refusals + held, stored.judged_at, texts, opens)
+    return ShownVerdict(QUEUED, shown, refusals + held, stored.judged_at, texts, opens, stored.word)
 
 
 def stored_verdict(
@@ -337,16 +351,11 @@ def unknown(facts: ItemFacts, bot_login: str | None = None) -> tuple[str, ...]:
     )
 
 
-def stamp(at: dt.datetime) -> str:
-    return at.strftime("%Y-%m-%d %H:%M UTC")
-
-
 def facts_record(facts: ItemFacts, edges: Sequence[Edge], bot_login: str | None = None) -> dict[str, object]:
-    """An item's facts in `--json`: its references and fields, never a comment's record; its goal
-    what its body's item pair or reading says (S-160-18). #4045: `closes` the issues its graph's
+    """An item's facts in `--json`: its references and fields, never a comment's record; the goals
+    it serves are `detail.goals` (#4046), not a fact here. #4045: `closes` the issues its graph's
     `closes` edges go to from it, the one source of the relation (an issue closes none; the pull
     requests that close it are the edges into it)"""
-    goal = goal_of(facts, bot_login)
     closes = [e.dst for e in edges if e.src == facts.ref and e.type is EdgeType.CLOSES]
     return {
         "ref": str(facts.ref),
@@ -355,7 +364,6 @@ def facts_record(facts: ItemFacts, edges: Sequence[Edge], bot_login: str | None 
         "title": facts.title,
         "updated_at": facts.updated_at,
         "closed_at": facts.closed_at,
-        "goal": None if goal is None else goal.goal,
         "project": None if facts.project is None else str(facts.project),
         "waits_on": [str(r) for r in facts.waits_on],
         "parent": None if facts.parent is None else str(facts.parent),
@@ -363,6 +371,62 @@ def facts_record(facts: ItemFacts, edges: Sequence[Edge], bot_login: str | None 
         "closes": [str(r) for r in dict.fromkeys(closes)],
         "labels": [str(n) for n in facts.labels.names],
     }
+
+
+def goals_of(facts: ItemFacts, bot_login: str | None) -> tuple[str, ...] | None:
+    """S-162-31, section 9: the goals an item serves as far as a read says, each `G-n` once in
+    this order: those its body names (`item_marks.goals_of`), those its newest trusted triage
+    verdict serves, and a pull request's plan's `Serves:` goals; empty when a read names none (a
+    verdict of a bug fix), None when no read says: no serves pair or reading, no verdict and no
+    plan line"""
+    body = tuple(g.goal for g in item_marks.goals_of(facts, bot_login))
+    verdict = newest_trusted(facts, bot_login)
+    said = () if verdict is None else tuple(g.goal for g in verdict.serves)
+    plan = facts.pull.serves if facts.pull is not None else ()
+    if not body and verdict is None and not plan:
+        return None
+    return tuple(dict.fromkeys((*body, *said, *plan)))
+
+
+# S-162-30: what a stored verdict's word says of the review at its head; the merge gate returns
+# its other words before it judges the review, so they say nothing of it
+REVIEW_MISSING: Mapping[str, bool] = {"UNREVIEWED": True, "READY": False}
+
+
+def pull_shown(facts: ItemFacts, verdict: ShownVerdict | None) -> PullShown | None:
+    """S-162-30, section 9: a pull request root's checks, conflicts, draft and whether a review is
+    missing at its head, from its facts and the verdict stored at its head; None for an issue and
+    for a pull request whose own facts weren't read"""
+    pull = facts.pull
+    if facts.kind is not Kind.PULL or pull is None:
+        return None
+    conflicts = None if pull.merge is MergeState.UNKNOWN else pull.merge is MergeState.DIRTY
+    review = None if verdict is None else REVIEW_MISSING.get(verdict.stored)
+    return PullShown(None if pull.rollup is None else pull.rollup.value, conflicts, pull.draft, review)
+
+
+OUTCOMES: Mapping[Closed, Outcome] = {
+    Closed.MERGED: Outcome.MERGED,
+    Closed.COMPLETED: Outcome.COMPLETED,
+    Closed.NOT_PLANNED: Outcome.DECLINED,
+    Closed.DUPLICATE: Outcome.DECLINED,
+    Closed.UNMERGED: Outcome.DECLINED,
+}
+
+
+def closed_shown(facts: ItemFacts) -> ClosedShown | None:
+    """S-162-31, section 9: how a closed root ended (None when the read gave no close reason), when
+    (its `closed_at`, else its close event's time) and the pull request whose close event closed
+    an issue; None while it is open"""
+    if facts.open:
+        return None
+    outcome = None if facts.closed_as is None else OUTCOMES[facts.closed_as]
+    close = facts.close
+    at = moment_of(facts.closed_at) or (None if close is None else close.at)
+    by = None
+    if facts.kind is Kind.ISSUE and close is not None and close.pull is not None:
+        by = ItemRef(facts.ref.repo, close.pull)
+    return ClosedShown(outcome, at, by)
 
 
 def linked(readings: Sequence[Reading]) -> tuple[Reading, ...]:
@@ -718,6 +782,15 @@ def take_verdict(shown: ShownVerdict | None) -> start.Verdict | None:
     return start.Verdict(shown.word, refusals, shown.queued, shown.opens)
 
 
+@dataclass(frozen=True, slots=True)
+class Answered:
+    """Spec 162 section 9: N's graph, and beside it the take `start.take` gives N, which `claim N
+    --build` reads (D-217); no node of the graph carries it"""
+
+    graph: ItemGraph
+    take: Take
+
+
 def built(
     root: ItemRef,
     known: Mapping[ItemRef, Known],
@@ -727,13 +800,14 @@ def built(
     goal: GoalFacts | None = None,
     goal_take: Callable[[Mapping[ItemRef, Node], Mapping[ItemRef, Node]], tuple[str, Holder | None, str]] | None = None,
     detail: Callable[[Mapping[ItemRef, Reading], Sequence[Edge]], Detail],
-) -> ItemGraph:
-    """Spec 162 sections 1 to 4: root's graph from the facts in hand: their readings derived and
-    placed through their chains (spec 149), each open issue's start record by the triage rules,
-    the edges `graph_build.edges_of` reads off them, and each expanded node's take from
-    `start.take`. A goal root's state comes from its first graph's member nodes (S-162-15). The
-    root's detail is built from the same readings, by ref (#3192: one derivation per answer), and
-    the same edges (#4045)"""
+) -> Answered:
+    """Spec 162 sections 1 to 3 and 9: root's graph from the facts in hand: their readings
+    derived, each open issue's start record by the triage rules, the edges `graph_build.edges_of`
+    reads off them, and each expanded node's take from `start.take`, shown as its readiness and
+    conditions, its holder the `who` of its first condition (S-162-35; no `model.chain`). A goal
+    root's state comes from its first graph's member nodes (S-162-15). The root's detail is built
+    from the same readings, by ref (#3192: one derivation per answer), and the same edges (#4045);
+    the root's take comes beside the graph"""
     facts = {r: k.facts for r, k in known.items()}
     repo = root.repo
     readings: tuple[Reading, ...] = ()
@@ -742,13 +816,10 @@ def built(
         readings, triaged = derive(tuple(facts.values()), ctx.gate, ctx.now, ctx.rules)
     start_of = ctx.start_of(Derivation(facts, ctx.now, triaged))  # #3430: kept here while its records are read
     by_ref = {r.item.facts.ref: r for r in readings}
-    home = [r for r in linked(readings) if r.item.facts.ref.repo.casefold() == repo.casefold()]
-    chained = chain(home, repo)
-    placed: dict[ItemRef, graph_build.Placed] = {}
-    for ref, reading in by_ref.items():
-        mine = ref.repo.casefold() == repo.casefold() and ref.number in chained
-        holder = chained[ref.number].holder if mine else reading.own
-        placed[ref] = (reading.item.state or reading.item.row, holder)
+    # section 9: each node's state and the holder its state names; an expanded node's holder is its conditions'
+    placed: dict[ItemRef, graph_build.Placed] = {
+        ref: (reading.item.state or reading.item.row, reading.own) for ref, reading in by_ref.items()
+    }
     clauses = start_facts(repo, readings, ctx)
     goal_needs: dict[ItemRef, str] = {}
     starts: dict[ItemRef, start_record.Start] = {}
@@ -776,10 +847,13 @@ def built(
     if goal is not None:
         nodes_facts[goal.ref] = goal
 
-    def holders() -> dict[ItemRef, Holder | None]:
-        return {r: h for r, (_, h) in placed.items()}
+    def conditions_of(ref: ItemRef, take: Take) -> tuple[ItemCondition, ...]:
+        """Section 9: the node's conditions, each entry's fact worded by `start.missing`"""
+        reading = by_ref.get(ref)
+        state = None if reading is None else reading.item.state
+        return conditions_of_take(take, graph_build.is_open(nodes_facts.get(ref)), lambda b: start.missing(b, state))
 
-    def take_of(ref: ItemRef) -> Take:
+    def take_of(ref: ItemRef, holders: graph_build.Holders) -> Take:
         found = nodes_facts.get(ref)
         if found is None:
             return start.unread_take(f"{ref} is not among the facts in hand")
@@ -807,7 +881,7 @@ def built(
                 error,
                 None if reading is None else moment(reading.until),
             )
-            return start.take(subject, ctx.now, holders())
+            return start.take(subject, ctx.now, holders)
         hand = None
         if reading is not None and reading.walk in (Walk.HANDED, Walk.RUNNING) and ref in ctx.gate.handed:
             hand = start.Hand(reading.session, ctx.gate.handed[ref] + ctx.rules.retry)
@@ -828,9 +902,11 @@ def built(
             None if reading is None else moment(reading.item.answer_by),
             None if reading is None else moment(reading.until),
         )
-        return start.take(subject, ctx.now, holders())
+        return start.take(subject, ctx.now, holders)
 
-    found = graph_build.graph(nodes_facts, edges, root, take_of, as_of=ctx.now, placed=placed)
+    found = graph_build.graph(
+        nodes_facts, edges, root, take_of, as_of=ctx.now, placed=placed, conditions_of=conditions_of
+    )
     if goal is not None and goal_take is not None:
         plans = {
             e.src: found.nodes[e.src]
@@ -849,9 +925,17 @@ def built(
         goal_state, goal_holder, needs = goal_take(plans, projects)
         placed[goal.ref] = (goal_state, goal_holder)
         goal_needs[goal.ref] = needs
-    return graph_build.graph(
-        nodes_facts, edges, root, take_of, as_of=ctx.now, detail=detail(by_ref, edges), placed=placed
+    shown, takes = graph_build.built(
+        nodes_facts,
+        edges,
+        root,
+        take_of,
+        as_of=ctx.now,
+        detail=detail(by_ref, edges),
+        placed=placed,
+        conditions_of=conditions_of,
     )
+    return Answered(shown, takes[root])
 
 
 def graph_rounds(
@@ -861,14 +945,14 @@ def graph_rounds(
     ctx: Context,
     read_age: dt.timedelta,
     later: dt.timedelta,
-    build: Callable[[Mapping[ItemRef, Known], Mapping[ItemRef, Unread]], ItemGraph],
-) -> ItemGraph:
+    build: Callable[[Mapping[ItemRef, Known], Mapping[ItemRef, Unread]], Answered],
+) -> Answered:
     """Spec 162 section 2: the graph from the facts in hand, then, a round at a time, the rows of
     the nodes it names that the facts lack read through the source (with each open one's parents,
     which the triage rules read), until none is missing"""
     found = build(known, unread)
     for _ in range(ROUNDS):
-        missing = [r for r in found.nodes if r.goal is None and r not in known and r not in unread]
+        missing = [r for r in found.graph.nodes if r.goal is None and r not in known and r not in unread]
         if not missing:
             break
         for r, got in ctx.source.read(missing, max_age=read_age, list_age=later).items():
@@ -926,15 +1010,53 @@ def answer(
     verdicts: VerdictInputs | None = None,
     claim: Claim | None = None,
 ) -> ItemGraph:
-    """S-162-16, spec 162: N's `ItemGraph`, built here alone (D-201, D-213). N's repo's
-    listing comes first (`listed`): by default the kept one as it is, read once when none is kept,
-    and under --fresh the list read (D-211). Then N's drill, the open set of N's repo within
-    `open_age`, always (section 2), and the rows of the nodes the graph names, each through the
-    same source (no read per kept row), derived once, in the graph pass (#3192). Its detail carries N's hand-off's step,
-    the last tick's walk reading or why there is none, and for an open pull request its stored
-    verdict whose key matches (spec 159), else why there is none. It names no cache age
-    (D-216). claim: another holder's live claim, which holds N's start by the claim clause
-    (`claim N --build`, spec 161 section 10)"""
+    """S-162-16, spec 162: N's `ItemGraph` (`answered`'s graph)"""
+    return answered(
+        source,
+        ref,
+        gate_state,
+        rules,
+        now,
+        max_age,
+        start_of=start_of,
+        listed=listed,
+        later=later,
+        open_age=open_age,
+        limits=limits,
+        bot_login=bot_login,
+        verdicts=verdicts,
+        claim=claim,
+    ).graph
+
+
+def answered(
+    source: ItemStore,
+    ref: ItemRef,
+    gate_state: GateRecord,
+    rules: Rules,
+    now: dt.datetime,
+    max_age: dt.timedelta,
+    *,
+    start_of: StartOf,
+    listed: Listed,
+    later: dt.timedelta,
+    open_age: dt.timedelta,
+    limits: Limits = NO_LIMITS,
+    bot_login: str | None = None,
+    verdicts: VerdictInputs | None = None,
+    claim: Claim | None = None,
+) -> Answered:
+    """S-162-16, spec 162: N's `ItemGraph`, built here alone (D-201, D-213), and beside it N's
+    take (section 9), which `claim N --build` reads. N's repo's listing comes first (`listed`): by
+    default the kept one as it is, read once when none is kept, and under --fresh the list read
+    (D-211). Then N's drill, the open set of N's repo within `open_age`, always (section 2), and
+    the rows of the nodes the graph names, each through the same source (no read per kept row),
+    derived once, in the graph pass (#3192). Its detail carries N's own holder, its hand-off's
+    step, for an open pull request its stored verdict whose key matches (spec 159), else why there
+    is none, the goals it serves, a pull request's checks and a closed item's outcome; `items
+    show` passes an empty gate record, so nothing of it comes from the gate's tick, hand or walk
+    records (S-162-25). It names no cache age (D-216). claim: another holder's live claim, which
+    holds N's start by the claim clause (`claim N --build`, spec 161 section 10)"""
     try:
         listing = listed(ref.repo)
     except ShipmillError as exc:
@@ -970,34 +1092,23 @@ def answer(
     )
 
     def detail(readings: Mapping[ItemRef, Reading], edges: Sequence[Edge]) -> Detail:
-        """N's detail from the graph pass's readings (#3192), N's own when it is open"""
+        """N's detail from the graph pass's readings (#3192), N's own when it is open, and the
+        facts in hand (section 9): the goals it serves, a pull request's checks, conflicts, draft
+        and review, a closed item's outcome"""
         reading = readings.get(ref) if facts.open else None
-        walk_error = None
-        until = None
-        if reading is not None:
-            if reading.walk is None:
-                walk_error = (
-                    "no tick recorded"
-                    if gate_state.at is None
-                    else f"not walked by the last tick ({stamp(gate_state.at)})"
-                )
-            until = moment(reading.until)
         return Detail(
             own=None if reading is None else reading.own,
             step=step_of(facts, bot_login),
-            walk=None if reading is None else reading.walk,
-            reason=None if reading is None else reading.reason,
-            until=until,
-            session=None if reading is None else reading.session,
-            walk_error=walk_error,
-            tier=None if reading is None else reading.item.tier,
             verdict=None if verdict is None else verdict.record(),
             verdict_error=verdict_error,
             unknown=unknown(facts, bot_login),
             facts=facts_record(facts, edges, bot_login),
+            goals=goals_of(facts, bot_login),
+            pull=pull_shown(facts, verdict),
+            closed=closed_shown(facts),
         )
 
-    def build(have: Mapping[ItemRef, Known], missed: Mapping[ItemRef, Unread]) -> ItemGraph:
+    def build(have: Mapping[ItemRef, Known], missed: Mapping[ItemRef, Unread]) -> Answered:
         return built(ref, have, missed, ctx, detail=detail)
 
     return graph_rounds(ref, known, unread, ctx, open_age, later, build)
@@ -1118,7 +1229,7 @@ def goal_graph(
 
     detail = Detail(by=goal.by, facts=goal)
 
-    def build(have: Mapping[ItemRef, Known], missing: Mapping[ItemRef, Unread]) -> ItemGraph:
+    def build(have: Mapping[ItemRef, Known], missing: Mapping[ItemRef, Unread]) -> Answered:
         return built(ref, have, missing, ctx, goal=goal, goal_take=state_of, detail=lambda readings, edges: detail)
 
-    return graph_rounds(ref, known, unread, ctx, open_age, later, build)
+    return graph_rounds(ref, known, unread, ctx, open_age, later, build).graph

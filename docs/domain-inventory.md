@@ -88,8 +88,10 @@ The item as read:
 | `commands/status.Facts` | `number`, `kind: Kind`, `open`, `body`, a pull request's `head` and `checks`, as `decision ask` and `triage verdict` read it | `commands` | `commands` |
 | `domain/items/item_text.Parent` | a sub-issue parent's own `state` (text), `closed_at`, `milestone`, as the triage read gives it beside its ref (#2922) | `domain/items/item_rules` | `domain/items/item_rules` |
 | `domain/items/pool_item.PoolItem` | one open item as the pool review reads it: `ref: ItemRef`, `kind: Kind`, `title`, `body`, `labels`, `parent`, `blockers`, `comments`, `head`, `closes` | `forge/pool_reads` | `domain/items/pool_findings`, `domain/items/pool_held`, `domain/items/pool_settle`, `ops/pool_take` |
-| `domain/items/graph.Node` | one item of the item graph (spec 162): `kind`, `title`, `labels`, `open`, `state` (text), `holder: Holder`, `needs`, `take`, `truncated`, `unread` | `domain/items/graph_build` | `domain/items/graph_build`, `ops/item_answer`, `present` |
-| `domain/items/graph.Detail` | the graph root's own fields: `own: Holder`, `step` (the hand-off's sentence, text), `walk`, `until`, `session` (text), `tier`, `verdict`, a goal's `by`, `facts` | `domain/items/graph_build`, `ops/item_answer` | `domain/items/graph_build`, `ops/item_answer` |
+| `domain/items/graph.Node` | one item of the item graph (spec 162, D-268): `kind`, `title`, `url`, `labels`, `open`, `state` (text), `holder: Holder`, `ready`, `conditions`, `truncated`, `unread` | `domain/items/graph_build` | `domain/items/graph_build`, `ops/item_answer`, `present` |
+| `domain/items/graph.ItemCondition` | one condition that keeps an item where it is (spec 162 section 9): `missing` (a fact), `on: ItemRef \| None`, `who: Holder`; named apart from `holder.Condition`, the status picture's | `domain/items/graph` (`conditions_of`) | `domain/items/graph_build`, `ops/item_answer`, `views/items_show`, `domain/items/status_comment` |
+| `domain/items/graph.PullShown`, `domain/items/graph.ClosedShown` | a pull request root's `checks`, `conflicts`, `draft` and `review_missing`, and a closed root's `outcome`, `at` and `by` (spec 162 section 9), in `Detail.pull` and `Detail.closed` beside `Detail.goals` | `ops/item_answer` | `views/items_show` |
+| `domain/items/graph.Detail` | the graph root's own fields: `own: Holder`, `step` (the hand-off's sentence, text), `verdict`, a goal's `by`, `facts`, `goals`, `pull`, `closed`; no field of the gate's tick, hand or walk records (D-268) | `domain/items/graph_build`, `ops/item_answer` | `domain/items/graph_build`, `ops/item_answer` |
 | `domain/items/graph.ItemGraph` | `items show`'s answer (S-162-2, D-213): `root: ItemRef`, `as_of`, `nodes` by ref, `edges`, `detail` | `domain/items/graph_build`, `present` | `commands`, `domain/items/graph_build`, `ops/item_answer`, `present` |
 | `domain/items/source.ItemWrites`, `ops/item_answer.ItemStore`, `domain/items/graph_build.ListedRow` | Protocols: a `domain/items/source.ItemSource` that follows shipmill's own writes (spec 158 section 11), one that drills an item's stored links (spec 161), one row of a kept listing | none (`store/cache` fits the first two) | `ops`, `ops/item_answer`, `commands`, `domain/items/graph_build` |
 | `domain/items/item_rules.KnownItems`, `forge.triage_facts.StateReads`, `forge.triage_facts.ReadItems`, `ops/item_answer.ListedOnce` | `domain/items/source.ItemSource`s over facts a reader holds (#2924), over the states of the items holds name and over one triage read (#2923), and the one `items show --fresh` reads through (S-161-40, D-217) | their modules, `commands` | their modules, `commands` |
@@ -300,7 +302,7 @@ The forms of a wait are `docs/state-model.md`'s W1 to W15. Their declarations:
 | `domain/gate/gate_records.SessionEnd` | a line of `sessions.jsonl`: `session`, `item`, `launched`, `ended`, `cost_usd`, `touched` | `domain/gate/tick_journal` | `commands/history`, `commands/_history/chart`, `commands/gate` |
 | `domain/gate/gate_records.Launched` | `session`, `item`, `at`, `start` of a launch | `domain/gate/tick_journal` | `commands/_history/chart` |
 | `domain.items.origin.OriginLines` | the `session` a pull request's body and its merge name and their `origin` (`gate`, `steered`, `hand`, and for a merge `unknown`) | `domain.items.origin` | `ops.merge`, `ops.pr_open`, `ops.spec_open`, `ops.revert_open`, `ops.pull_rules` |
-| `str` session id | `gate_records.Hand.session`, `start.Hand.session`, `domain/items/graph.Detail.session`, `domain/gate/gate_records.Wait.session`, `domain/gate/claim.Holder` | their modules | their modules |
+| `str` session id | `gate_records.Hand.session`, `start.Hand.session`, `domain/gate/gate_records.Wait.session`, `domain/gate/claim.Holder` | their modules | their modules |
 | `domain/gate/review_facts.PullCommit.sessions` | the `Shipmill-Session` trailers, lowercase | `pr_gate.py` | `pr_gate.py` |
 | `domain.measures.weekly.OriginMerge` | `number`, `sha`, `origin`, `session` of a merge: the measures' reading of `domain.items.origin.OriginLines` | `script metrics` | `script metrics` |
 
@@ -461,8 +463,9 @@ name `step` beside the `Step` kind (Part 5 step 4).
 
 Since spec 161 (#3048) `item_links.Step` and `status --item` are gone, and since spec 162
 (D-213) `items show N` answers with the item graph: it carries the hand-off's sentence as
-`detail.step`, text, and what holds the root as its take's `because` entries, each with its clause
-and what clears it (section 1 of spec 162 maps each old field to its place). As inventoried before:
+`detail.step`, text, and what keeps the root where it is as its `conditions`, each what is
+`missing`, the item it is `on` and `who` clears it (section 1 of spec 162 maps each old field to its
+place, section 9 and D-268 what replaced its take and `needs`). As inventoried before:
 
 `triage_states.Step` is the kind of step that clears a condition (`land`, `build`, ...), which
 `item_status.Condition` and `queue.Item` print as `step_kind`. `item_links.Step` is the sentence
@@ -669,7 +672,8 @@ nothing.
 9. **Session**: `SessionId` in place of `str` in the gate, the walk and the history.
    **Partly done**: `GateSession` (2.11) types what a tick did for a blocked session, `denied.json`, `last-result.json` and
    `sandbox-read.json` since spec 173; `gate_records.Hand.session`,
-   `start.Hand.session`, `domain/items/graph.Detail.session` and the history's records are `str`
+   `start.Hand.session` and the history's records are `str` (`domain/items/graph.Detail.session` went
+   with the gate's walk reading in `items show`'s answer, spec 162 section 9)
 10. **Pull request**: one read of an open pull request's draft, merge state and conflict, in place
     of the change check's `Pull` and `domain/gate/kept_report.KeptPull`'s two. **Partly done**: spec 158's `domain/items/item.PullFacts`
     holds a pull request's draft, merge state (`domain/items/item.MergeState`) and check rollup as the cache

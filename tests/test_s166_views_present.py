@@ -89,7 +89,7 @@ def test_s166_1_present_exports_what_old_code_imported_from_present_py() -> None
     graph's text in `views` (P-3), the still-open list in `domain.items.status_comment` (P-5)"""
     for name in ("Format", "chosen", "render", "plain", "json_of", "key_of", "shown", "escaped", "Result"):
         assert getattr(present, name).__module__.startswith("shipmill.present"), name
-    for name in ("view_tree", "view_take", "view_waits", "view_waited_by", "view_members", "kept", "named_edge"):
+    for name in ("view_item", "view_tree", "view_waits", "view_waited_by", "view_members", "kept"):  # #4046
         assert callable(getattr(graph_filter, name)), name
         assert not hasattr(present, name), name
     for name in ("graph_text", "take_lines", "tree_line", "taken", "status"):
@@ -141,7 +141,7 @@ def test_s166_30_views_declares_no_graph_filter_names() -> None:
     text = path.read_text(encoding="utf-8")
     assert "ItemGraphFilter(" not in text and "StrEnum" not in text
     taken = {name for imp in imports(SRC, path) for name in imp.names}
-    assert not taken & {"ItemGraphFilter", "view_tree", "view_take", "view_waits", "view_waited_by", "view_members"}
+    assert not taken & {"ItemGraphFilter", "view_item", "view_tree", "view_waits", "view_waited_by", "view_members"}
 
 
 # -- S-166-31: present is generic (P-2, P-3, P-6)

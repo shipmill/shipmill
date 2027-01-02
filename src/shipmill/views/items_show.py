@@ -19,14 +19,19 @@ def none_or(value: str | None) -> str:
     return "none" if value is None else value
 
 
-def taken(node: Node) -> str:
-    """`take=<answer>/<action>`, or `take=-` for a truncated node"""
-    return "take=-" if node.take is None else f"take={node.take.answer.value}/{node.take.action.value}"
+def readiness(node: Node) -> str:
+    """Spec 162 section 9: `ready=yes` or `ready=no`, or `ready=-` for a truncated node"""
+    return "ready=-" if node.ready is None else f"ready={'yes' if node.ready else 'no'}"
+
+
+def yes_no(value: bool | None) -> str:
+    """`yes`, `no`, or `unknown` for null"""
+    return "unknown" if value is None else "yes" if value else "no"
 
 
 def status(node: Node) -> list[str]:
     """#3177: a node's state and holder words on a text line: `closed` alone for a closed node,
-    where both are null; a pull request's null state left out, as its take says where it stands;
+    where both are null; a pull request's null state left out, as its conditions say where it stands;
     else its state and its holder, `none` for null"""
     if node.open is False:
         return ["closed"]
@@ -34,16 +39,12 @@ def status(node: Node) -> list[str]:
     return [*state, none_or(None if node.holder is None else node.holder.value)]
 
 
-def tree_line(graph: ItemGraph, edge_type: EdgeType, ref: ItemRef, depth: int, clears: str | None, mark: str) -> str:
-    """Section 5: one tree line, two spaces per depth: the edge's type, the node's ref (`#N` in the
-    root's repo), its state, holder and take, the edge's clears, its needs and labels when not
-    empty, then truncated, cycle, unread or seen, then its title"""
+def tree_line(graph: ItemGraph, edge_type: EdgeType, ref: ItemRef, depth: int, mark: str) -> str:
+    """Section 5, section 9: one tree line, two spaces per depth: the edge's type, the node's ref
+    (`#N` in the root's repo), its state, holder and readiness, its labels when not empty, then
+    truncated, cycle, unread or seen, then its title"""
     node = graph.nodes[ref]
-    words = [edge_type.value, ref.shown(graph.root), *status(node), taken(node)]
-    if clears is not None:
-        words.append(clears)
-    if node.needs:
-        words.append("needs=" + "; ".join(node.needs))
+    words = [edge_type.value, ref.shown(graph.root), *status(node), readiness(node)]
     if node.labels:
         words.append("[" + ", ".join(node.labels) + "]")
     if node.truncated:
@@ -59,22 +60,50 @@ def tree_line(graph: ItemGraph, edge_type: EdgeType, ref: ItemRef, depth: int, c
 
 def tree(graph: ItemGraph, step: TreeStep, under: bool = False) -> list[str]:
     """Section 5: the tree's lines, two spaces per depth"""
-    return [tree_line(graph, e.type, ref, depth, e.clears, mark) for depth, e, ref, mark in walked(graph, step, under)]
+    return [tree_line(graph, e.type, ref, depth, mark) for depth, e, ref, mark in walked(graph, step, under)]
 
 
-def graph_lines(graph: ItemGraph, asked: tuple[str, ...] = ()) -> list[str]:
-    """S-162-18, spec 162 section 5: the root's line, its take line and one line per `because`
-    entry; the `waits on`, `members` and `waited by` trees under their headings; the `part of`,
-    `closed by`, `closes` (a pull request root) and `by` (a goal root) lines, each left out when
-    empty, but a tree heading the reader asked for (asked, such as `members` for the members
-    view), which reads `<heading>: none` when empty (#3177). No cache line (D-216). It reads the
-    graph alone"""
+def root_lines(graph: ItemGraph) -> list[str]:
+    """S-162-32, section 9: the root's line (its ref, kind, state, holder, readiness and title);
+    its `link:` line; one line per condition, `  <missing>; on <ref>; who <who>`; for a pull
+    request root its `pull:` line; for a closed root its `closed:` line; and for an issue or a pull
+    request its `serves:` line"""
     root = graph.nodes[graph.root]
     title = "" if root.title is None else f" {root.title}"
     kind = "none" if root.kind is None else root.kind.value
-    printed = [" ".join([str(graph.root), kind, *status(root), taken(root)]) + title]
-    if root.take is not None:
-        printed += take_lines(root.take, graph.root)
+    printed = [" ".join([str(graph.root), kind, *status(root), readiness(root)]) + title]
+    if root.url is not None:
+        printed.append(f"link: {root.url}")
+    for c in root.conditions:
+        on = "" if c.on is None else f"; on {c.on.shown(graph.root)}"
+        printed.append(f"  {c.missing}{on}; who {c.who.value}")
+    detail = graph.detail
+    if detail.pull is not None:
+        pull = detail.pull
+        printed.append(
+            f"pull: checks={none_or(pull.checks)} conflicts={yes_no(pull.conflicts)} draft={yes_no(pull.draft)}"
+            f" review_missing={yes_no(pull.review_missing)}"
+        )
+    if detail.closed is not None:
+        closed = detail.closed
+        words = [none_or(None if closed.outcome is None else closed.outcome.value)]
+        words.append(none_or(None if closed.at is None else closed.at.isoformat()))
+        if closed.by is not None:
+            words.append(f"by {closed.by.shown(graph.root)}")
+        printed.append("closed: " + " ".join(words))
+    if root.kind in (Kind.ISSUE, Kind.PULL):
+        goals = detail.goals
+        printed.append("serves: " + ("unknown" if goals is None else ", ".join(goals) or "none"))
+    return printed
+
+
+def graph_lines(graph: ItemGraph, asked: tuple[str, ...] = ()) -> list[str]:
+    """S-162-18, S-162-32, spec 162 sections 5 and 9: the root's lines (`root_lines`); the `waits
+    on`, `members` and `waited by` trees under their headings; the `part of`, `closed by`,
+    `closes` (a pull request root) and `by` (a goal root) lines, each left out when empty, but a
+    tree heading the reader asked for (asked, such as `members` for the members view), which reads
+    `<heading>: none` when empty (#3177). No cache line (D-216). It reads the graph alone"""
+    printed = root_lines(graph)
     for heading, step, under in (("waits on", ahead, False), ("members", members, True), ("waited by", behind, False)):
         lines = tree(graph, step, under)
         if lines:
@@ -103,9 +132,9 @@ def graph_lines(graph: ItemGraph, asked: tuple[str, ...] = ()) -> list[str]:
 
 
 def take_lines(take: Take, root: ItemRef) -> list[str]:
-    """S-162-18: a take's line and one line per `because` entry (its clause, the item it is on,
-    why, what clears it and who), as the graph's text prints the root's; `claim N --build` prints
-    a take that holds it the same way (S-161-37), through `present.printed`"""
+    """S-161-37: a take's line and one line per `because` entry (its clause, the item it is on,
+    why, what clears it and who), as `claim N --build` prints a take that holds it, through
+    `present.printed`; `items show` prints no take (spec 162 section 9)"""
     when = "" if take.when is None else f" when={take.when.isoformat()}"
     printed = [f"take: {take.answer.value} {take.action.value}{when}"]
     for b in take.because:

@@ -5,8 +5,8 @@
 it), the comments' marks, each build candidate's start record and the kept listing. No other
 module builds an `Edge` (S-162-4). `graph` walks those edges from a root and gives one
 `ItemGraph`: what the root waits on, what waits on it and its members, to `DEPTH`, each
-node it reaches expanded with its take, and its ancestors, closers and the items a take names
-held truncated (section 2).
+node it reaches expanded with its readiness and conditions, read off its take (section 9), and its
+ancestors, closers and the items a take names held truncated (section 2).
 
 It reads nothing (S-162-8): no GitHub, no cache and no clock. The facts, the start records, the
 listing, the clock's `now` and `take_of`, the function that gives an expanded node's take, are
@@ -16,7 +16,7 @@ and reads their records through the protocols below.
 
 import dataclasses
 import datetime as dt
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from typing import Protocol
 
 from shipmill.domain import author as author_rules
@@ -24,7 +24,18 @@ from shipmill.domain.items import command_marks, label, label_registry, readings
 from shipmill.domain.items.clause import HoldState
 from shipmill.domain.items.clause import Kind as HoldKind
 from shipmill.domain.items.goal import GoalFacts
-from shipmill.domain.items.graph import Detail, Edge, EdgeType, ItemGraph, Node, Take
+from shipmill.domain.items.graph import (
+    Detail,
+    Edge,
+    EdgeType,
+    ItemCondition,
+    ItemGraph,
+    Node,
+    Take,
+    holder_of,
+    ready_of,
+)
+from shipmill.domain.items.graph import conditions_of as conditions_of_take
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.item import ItemFacts, Remark
 from shipmill.domain.items.kind import Kind
@@ -41,7 +52,7 @@ HOLD_TYPES = {kind.value: kind for kind in (EdgeType.SPEC, EdgeType.REVERT, Edge
 HOLD_TYPES[HoldKind.BLOCKER.value] = EdgeType.WAITS_ON
 OPEN = HoldState.OPEN.value
 
-type Placed = tuple[str | None, Holder | None]  # a node's state and holder, placed through its chain
+type Placed = tuple[str | None, Holder | None]  # a node's state and the holder its state names (section 9)
 type Facts = ItemFacts | GoalFacts | Unread  # what the read path gave for one node
 
 
@@ -208,21 +219,48 @@ def is_open(found: Facts | None) -> bool:
     return isinstance(found, GoalFacts) and found.state is None
 
 
-def node_of(ref: ItemRef, found: Facts | None, take: Take | None, placed: Placed) -> Node:
-    """One node from what the read path gave for it: its kind, title, sorted labels and whether
-    it is open, its placed state and holder, its take and the `needs` read off it (section 4);
-    an item it couldn't read, or one not among the facts in hand, unread with why"""
-    needs = () if take is None else tuple(b.clears for b in take.because)
-    truncated = take is None
+GITHUB = "https://github.com"
+
+
+def url_of(ref: ItemRef, kind: Kind | None) -> str | None:
+    """Spec 162 section 9: an item's page on GitHub, `/pull/N` for a pull request and `/issues/N`
+    otherwise (GitHub sends an issue's page of a pull request on to it); None for a goal"""
+    if ref.goal is not None:
+        return None
+    return f"{GITHUB}/{ref.repo}/{'pull' if kind is Kind.PULL else 'issues'}/{ref.number}"
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Shown:
+    """Spec 162 section 9: what an expanded node shows of its take: its holder worked out from its
+    conditions, whether it is ready, and its conditions"""
+
+    holder: Holder | None
+    ready: bool
+    conditions: tuple[ItemCondition, ...]
+
+
+def node_of(ref: ItemRef, found: Facts | None, shown: Shown | None, placed: Placed) -> Node:
+    """One node from what the read path gave for it: its kind, title, url, sorted labels and
+    whether it is open, its state, and for an expanded node (shown) its holder, `ready` and
+    conditions, else the holder its state names (section 9); an item it couldn't read, or one not
+    among the facts in hand, unread with why"""
+    truncated = shown is None
+    ready = None if shown is None else shown.ready
+    conditions = () if shown is None else shown.conditions
     if found is None or isinstance(found, Unread):
         why = "not among the facts in hand" if found is None else found.why
         kind = Kind.GOAL if ref.goal is not None else None
-        return Node(kind, None, (), None, None, None, needs, take, truncated, why)
-    state, holder = placed
+        return Node(kind, None, url_of(ref, kind), (), None, None, None, ready, conditions, truncated, why)
+    state, own = placed
+    opened = is_open(found)
+    holder = own if shown is None else shown.holder
+    holder = holder if opened else None
     if isinstance(found, GoalFacts):
-        return Node(Kind.GOAL, found.text, (), found.state is None, state, holder, needs, take, truncated)
+        return Node(Kind.GOAL, found.text, None, (), opened, state, holder, ready, conditions, truncated)
     labels = tuple(sorted(found.labels.names))
-    return Node(found.kind, found.title, labels, found.open, state, holder, needs, take, truncated)
+    url = url_of(ref, found.kind)
+    return Node(found.kind, found.title, url, labels, found.open, state, holder, ready, conditions, truncated)
 
 
 def cycles(edges: Sequence[Edge], refs: Sequence[ItemRef], root: ItemRef) -> set[tuple[object, ...]]:
@@ -255,17 +293,70 @@ def cycles(edges: Sequence[Edge], refs: Sequence[ItemRef], root: ItemRef) -> set
     return found
 
 
+type Holders = Mapping[ItemRef, Holder | None]
+type TakeOf = Callable[[ItemRef, Holders], Take]
+type ConditionsOf = Callable[[ItemRef, Take], tuple[ItemCondition, ...]]
+
+
+class Resolved(Mapping[ItemRef, Holder | None]):
+    """Section 9: the holders a node's take reads for the items its entries are on, each worked
+    out when asked (`holder`), so the holders are worked out from the ends of the blocking edges
+    inward; an item reached over an edge that closes a cycle reads the holder its state names"""
+
+    def __init__(
+        self,
+        ref: ItemRef,
+        holder: Callable[[ItemRef], Holder | None],
+        state: Callable[[ItemRef], Holder | None],
+        cycled: Collection[tuple[ItemRef, ItemRef]],
+    ) -> None:
+        self._ref = ref
+        self._holder = holder
+        self._state = state
+        self._cycled = cycled
+
+    def __getitem__(self, on: ItemRef) -> Holder | None:
+        return self._state(on) if (self._ref, on) in self._cycled else self._holder(on)
+
+    def __iter__(self) -> Iterator[ItemRef]:
+        return iter(())  # it lists no item ahead: each is worked out only when asked
+
+    def __len__(self) -> int:
+        return 0
+
+    def __bool__(self) -> bool:
+        return True  # it answers every item asked, though it lists none
+
+
 def graph(
     facts: Mapping[ItemRef, Facts],
     edges: Iterable[Edge],
     root: ItemRef,
-    take_of: Callable[[ItemRef], Take],
+    take_of: TakeOf,
     *,
     as_of: dt.datetime,
     detail: Detail | None = None,
     placed: Mapping[ItemRef, Placed] | None = None,
+    conditions_of: ConditionsOf | None = None,
 ) -> ItemGraph:
-    """S-162-5 to S-162-8, spec 162 section 2: root's graph from what it is given, reading nothing.
+    """S-162-5 to S-162-8, spec 162 section 2: root's graph from what it is given, reading nothing
+    (`built`'s graph)"""
+    return built(facts, edges, root, take_of, as_of=as_of, detail=detail, placed=placed, conditions_of=conditions_of)[0]
+
+
+def built(
+    facts: Mapping[ItemRef, Facts],
+    edges: Iterable[Edge],
+    root: ItemRef,
+    take_of: TakeOf,
+    *,
+    as_of: dt.datetime,
+    detail: Detail | None = None,
+    placed: Mapping[ItemRef, Placed] | None = None,
+    conditions_of: ConditionsOf | None = None,
+) -> tuple[ItemGraph, Mapping[ItemRef, Take]]:
+    """S-162-5 to S-162-8, spec 162 section 2: root's graph from what it is given, reading nothing,
+    and each expanded node's take.
 
     Three walks from the root, each along its own types and only through open nodes, visit a
     node once: waits (blocking edges forward), waited by (blocking edges backward) and members
@@ -275,7 +366,13 @@ def graph(
     Truncated too: the root's ancestors (`part_of` forward), the pull requests that close the
     root or an expanded member (and for a pull request root the issues it closes), and each item
     an expanded node's take names that no walk reached. The graph holds every given edge between
-    two of its nodes, `cycle` set on each back edge (`cycles`), all in their sorted orders"""
+    two of its nodes, `cycle` set on each back edge (`cycles`), all in their sorted orders.
+
+    Section 9 (#4046): placed gives each node's state and the holder its state names; an expanded
+    node shows `ready` and its conditions (conditions_of, by default its take's entries less the
+    gate's queue's) and its holder is the `who` of its first condition in S-094-5's order. take_of
+    reads the holders of the items its entries are on, worked out by this same rule from the ends
+    of the blocking edges inward, an edge that closes a cycle reading its end's state holder"""
     placed = placed or {}
     kept: dict[tuple[object, ...], Edge] = {}
     for edge in edges:
@@ -344,60 +441,46 @@ def graph(
         for edge in ahead.get(root, ()):
             if edge.type is EdgeType.CLOSES:
                 bring(edge.dst)
-    takes = {ref: take_of(ref) for ref in expanded}
-    for take in takes.values():
-        for because in take.because:
+    # the items a take names don't hang on the holders it reads, so a first pass with none names them
+    for ref in expanded:
+        for because in take_of(ref, {}).because:
             if because.on is not None:
                 bring(because.on)
     refs = sorted(held)
-    nodes = {r: node_of(r, facts.get(r), takes.get(r), placed.get(r, (None, None))) for r in refs}
-    inside = [e for e in ordered if e.src in nodes and e.dst in nodes]
+    inside = [e for e in ordered if e.src in held and e.dst in held]
     closing = cycles(inside, refs, root)
-    said = cleared(inside, takes)
-    shown = tuple(dataclasses.replace(e, cycle=e.key in closing, clears=said.get(e.key)) for e in inside)
-    return ItemGraph(root, as_of, nodes, shown, detail if detail is not None else Detail())
+    cycled = {(e.src, e.dst) for e in inside if e.key in closing and e.type.blocking}
+    wanted = set(expanded)
+    say = conditions_of or (lambda ref, take: conditions_of_take(take, is_open(facts.get(ref))))
 
+    def state_holder(ref: ItemRef) -> Holder | None:
+        return placed.get(ref, (None, None))[1] if is_open(facts.get(ref)) else None
 
-# section 4: the edge a take's entry holds by, by its clause: a blocking clause's own type (a
-# blocker's `waits_on`, or `stack` on a stack base), then membership and closing from `on`
-CLAUSE_TYPES: Mapping[str, tuple[EdgeType, ...]] = {
-    "blocker": (EdgeType.WAITS_ON, EdgeType.STACK),
-    "stack": (EdgeType.STACK, EdgeType.WAITS_ON),
-    "spec": (EdgeType.SPEC,),
-    "hold": (EdgeType.HOLD,),
-    "revert": (EdgeType.REVERT,),
-    "veto": (EdgeType.VETO,),
-    "unread": (EdgeType.WAITS_ON,),
-}
+    takes: dict[ItemRef, Take] = {}
+    shown: dict[ItemRef, Shown] = {}
+    working: set[ItemRef] = set()
 
+    def holder(ref: ItemRef) -> Holder | None:
+        if ref in shown:
+            return shown[ref].holder
+        if ref not in wanted or ref in working:  # a truncated node, or a loop the cycle flags missed
+            return state_holder(ref)
+        working.add(ref)
+        take = take_of(ref, Resolved(ref, holder, state_holder, cycled))
+        working.discard(ref)
+        opened = is_open(facts.get(ref))
+        conditions = say(ref, take)
+        takes[ref] = take
+        shown[ref] = Shown(
+            holder_of(conditions, state_holder(ref), opened), ready_of(take, opened, conditions), conditions
+        )
+        return shown[ref].holder
 
-def held_by(edges: Sequence[Edge], node: ItemRef, clause: str, on: ItemRef) -> Edge | None:
-    """Section 4: the one edge between node and on that holds the entry: the blocking edge from
-    the node to `on` of the clause's type, else the `part_of` edge from `on` (a parent's open
-    sub-issue), else the `closes` edge from `on` (an issue in progress); None when the graph has
-    none of them"""
-    out = {e.type: e for e in edges if e.src == node and e.dst == on}
-    into = {e.type: e for e in edges if e.src == on and e.dst == node}
-    for kind in CLAUSE_TYPES.get(clause, ()):
-        if kind in out:
-            return out[kind]
-    for kind in (EdgeType.PART_OF, EdgeType.CLOSES):
-        if kind in into:
-            return into[kind]
-    return None
-
-
-def cleared(edges: Sequence[Edge], takes: Mapping[ItemRef, Take]) -> dict[tuple[object, ...], str]:
-    """Section 4: each edge's `clears`, read off the take entry it holds; every other edge none"""
-    found: dict[tuple[object, ...], str] = {}
-    for ref in sorted(takes):
-        for because in takes[ref].because:
-            if because.on is None:
-                continue
-            edge = held_by(edges, ref, because.clause, because.on)
-            if edge is not None:
-                found.setdefault(edge.key, because.clears)
-    return found
+    for ref in expanded:
+        holder(ref)
+    nodes = {r: node_of(r, facts.get(r), shown.get(r), placed.get(r, (None, None))) for r in refs}
+    edged = tuple(dataclasses.replace(e, cycle=e.key in closing) for e in inside)
+    return ItemGraph(root, as_of, nodes, edged, detail if detail is not None else Detail()), takes
 
 
 def labels_of(found: Facts | None) -> Labels:

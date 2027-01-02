@@ -531,7 +531,7 @@ On "leave it open", post the check-waiting comment, through `--body-file`, on th
 The ## Check can't run before then: {what in it names the time, such as "it needs v0.280.0, tagged 2026-12-07T06:16:00Z, out for 14 days"}.
 ```
 
-**A check run that waits** (#2474): a run on VERIFY_DUE that neither passes nor fails, such as one whose change hasn't reached production yet, writes no new comment. When it says why the check waits, it edits the parent's [status comment](#status-comment), `shipmill progress <n> --body-file <file> --holds`; shipmill gh writes the status marker, which no reader reads, so the parent's state stays what it was. `--holds` reads the holds live at the write and appends what still holds the parent (spec 161 section 10, D-217): the `dst` of each blocking edge out of the root and each direct member over `part_of`, open or unread, with that node's `state`, `holder` and `needs`, and nothing when none is open. The body says why the check waits and names no hold's state in its own words: never from the issue's prose, its `## Check` text, an earlier comment or an `items show` read, which go stale as holds close:
+**A check run that waits** (#2474): a run on VERIFY_DUE that neither passes nor fails, such as one whose change hasn't reached production yet, writes no new comment. When it says why the check waits, it edits the parent's [status comment](#status-comment), `shipmill progress <n> --body-file <file> --holds`; shipmill gh writes the status marker, which no reader reads, so the parent's state stays what it was. `--holds` reads the holds live at the write and appends what still holds the parent (spec 161 section 10, D-217): the `dst` of each blocking edge out of the root and each direct member over `part_of`, open or unread, with that node's `state`, `holder` and what its `conditions` say is missing, and nothing when none is open. The body says why the check waits and names no hold's state in its own words: never from the issue's prose, its `## Check` text, an earlier comment or an `items show` read, which go stale as holds close:
 
 ```markdown
 The ## Check waits: `{the check}` returned {what came back}, and it must return {what the ## Check asks}. {Why it waits, such as "the deploy run for #{PR} is still going"}.
@@ -542,7 +542,7 @@ The ## Check waits: `{the check}` returned {what came back}, and it must return 
 ```markdown
 Still open, as shipmill read them when it wrote this comment:
 
-- {each open or unread node, with its `state`, its `holder` in a code span and its `needs`}
+- {each open or unread node, with its `state`, its `holder` in a code span and what it needs}
 ```
 
 ## Follow-ups

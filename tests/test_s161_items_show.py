@@ -20,6 +20,7 @@ from shipmill.domain import author
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate import start as start_rules
 from shipmill.domain.gate.start_record import Hold, parse_start
+from shipmill.domain.items import graph as items_graph
 from shipmill.domain.items import item, item_rules, item_text, label, state
 from shipmill.domain.items import walk as items_walk
 from shipmill.domain.items.clause import Clause
@@ -82,7 +83,31 @@ def answer(
     max_age: dt.timedelta = DAY,
     bot_login: str | None = None,
 ) -> ItemGraph:
-    return item_answer.answer(
+    return answered(
+        cache,
+        number,
+        rules,
+        start_of=start_of,
+        limits=limits,
+        gate_state=gate_state,
+        max_age=max_age,
+        bot_login=bot_login,
+    ).graph
+
+
+def answered(
+    cache: Cache,
+    number: int,
+    rules: state.Rules = S149_3,
+    *,
+    start_of: item_answer.StartOf = never,
+    limits: item_answer.Limits = NO_LIMITS,
+    gate_state: GateRecord = NO_TICK,
+    max_age: dt.timedelta = DAY,
+    bot_login: str | None = None,
+) -> item_answer.Answered:
+    """N's graph and, beside it, its take, which `claim N --build` reads (spec 162 section 9)"""
+    return item_answer.answered(
         cache,
         ref(number),
         gate_state,
@@ -111,17 +136,13 @@ def root(found: ItemGraph) -> Node:
     return found.nodes[found.root]
 
 
-def held(found: ItemGraph) -> dict[str, tuple[str, str, str]]:
+def held(found: item_answer.Answered) -> dict[str, tuple[str, str, str]]:
     """The root's take's entries by clause: who, clears and reason"""
-    take = root(found).take
-    assert take is not None
-    return {b.clause: (b.who.value, b.clears, b.reason) for b in take.because}
+    return {b.clause: (b.who.value, b.clears, b.reason) for b in found.take.because}
 
 
-def taken(found: ItemGraph) -> tuple[str, str]:
-    take = root(found).take
-    assert take is not None
-    return take.answer.value, take.action.value
+def taken(found: item_answer.Answered) -> tuple[str, str]:
+    return found.take.answer.value, found.take.action.value
 
 
 def kept_open(found: ItemGraph) -> dict[ItemRef, Node]:
@@ -192,7 +213,8 @@ def test_s162_16_json_is_json_of_the_graph_with_its_keys_alone(
     printed = json.loads(capsys.readouterr().out)
     assert list(printed) == ["ok", "command", "root", "as_of", "nodes", "edges", "detail"]
     assert printed["root"] == f"{REPO}#{ISSUE}" and printed["detail"]["own"] == "postponed"
-    assert printed["nodes"][f"{REPO}#{ISSUE}"]["holder"] == "maintainer"  # placed through its chain
+    # S-162-35 (#4046): the who of its one condition, its state's own words, not the chain's placement
+    assert printed["nodes"][f"{REPO}#{ISSUE}"]["holder"] == "postponed"
     keys: set[str] = set()
 
     def walk(value: object) -> None:
@@ -205,7 +227,9 @@ def test_s162_16_json_is_json_of_the_graph_with_its_keys_alone(
                 walk(v)
 
     walk(printed)
-    assert not keys & {"conditions", "chain", "blocks", "children", "start", "plans", "projects"}
+    # S-162-16 as #4046 amends it: a node's own `conditions` is section 9's; spec 161's top-level one stays gone
+    assert not keys & {"chain", "blocks", "children", "start", "plans", "projects", "take", "needs"}
+    assert "conditions" not in printed and "conditions" not in printed["detail"]
 
 
 # proves: S-161-3 (amended by S-162-17)
@@ -213,12 +237,12 @@ def test_s162_17_text_is_graph_text_of_the_graph(
     checkout: Path, cache: Cache, forge: Forge, capsys: pytest.CaptureFixture[str]
 ) -> None:
     found = answer(cache, ISSUE)
-    assert run(checkout, forge, str(ISSUE), "--text") == 0
+    assert run(checkout, forge, str(ISSUE), "--view", "tree", "--text") == 0
     printed = capsys.readouterr().out
     assert printed == present.render(
         ItemsShown.of(found), present.Format.TEXT
     )  # D-216: no cache line, so nothing differs
-    assert printed.startswith(f"{REPO}#{ISSUE} issue BLOCKED maintainer take=no/none issue 4")
+    assert printed.startswith(f"{REPO}#{ISSUE} issue BLOCKED postponed ready=no issue 4\n")
 
 
 def test_s162_17_off_a_terminal_json_both_flags_exit_2_and_v_is_refused(
@@ -260,21 +284,21 @@ def lone(forge: Forge) -> Forge:
 
 
 def test_s162_10_a_candidate_at_the_wip_limit_is_held_by_the_wip_clause(cache: Cache, lone: Forge) -> None:
-    found = answer(cache, ISSUE, WIP, start_of=candidate, limits=item_answer.Limits(wip=1))
+    found = answered(cache, ISSUE, WIP, start_of=candidate, limits=item_answer.Limits(wip=1))
     assert taken(found) == ("no", "build") and held(found)["wip"][0] == "agent"
     assert "#11" in held(found)["wip"][2]
 
 
 def test_s162_10_a_candidate_at_the_questions_limit_is_held_by_the_questions_clause(cache: Cache, lone: Forge) -> None:
-    found = answer(cache, ISSUE, WIP, start_of=candidate, limits=item_answer.Limits(questions=1))
+    found = answered(cache, ISSUE, WIP, start_of=candidate, limits=item_answer.Limits(questions=1))
     assert taken(found) == ("no", "build") and set(held(found)) == {"questions"}
     assert held(found)["questions"][0] == "maintainer"
 
 
 def test_s162_10_under_the_limits_a_candidate_is_taken_and_a_non_candidate_is_not(cache: Cache, lone: Forge) -> None:
     limits = item_answer.Limits(wip=5, questions=5)
-    assert taken(answer(cache, ISSUE, WIP, start_of=candidate, limits=limits)) == ("yes", "build")
-    found = answer(cache, ISSUE, WIP, start_of=never, limits=limits)
+    assert taken(answered(cache, ISSUE, WIP, start_of=candidate, limits=limits)) == ("yes", "build")
+    found = answered(cache, ISSUE, WIP, start_of=never, limits=limits)
     assert taken(found) == ("no", "none") and set(held(found)) == {"state"}
 
 
@@ -290,14 +314,14 @@ def test_s162_16_the_open_set_is_read_through_the_cache_always(cache: Cache, lon
 
 
 def test_s162_10_a_hold_opened_after_the_kept_answers_holds_the_next_call(cache: Cache, lone: Forge) -> None:
-    assert taken(answer(cache, ISSUE, WIP, start_of=candidate)) == ("yes", "build")
+    assert taken(answered(cache, ISSUE, WIP, start_of=candidate)) == ("yes", "build")
     lone.put(issue(77, labels=label.Labels.of(["shipmill-hold"])))
-    found = answer(cache, ISSUE, WIP, start_of=candidate)
-    # who: the holder of #77's own node (spec 162 section 3), here the fixture's agent
-    assert held(found) == {"hold": ("agent", "#77 closing", "the release hold #77 is open")}
-    assert [(e.src, e.dst, e.clears) for e in found.edges if e.type is EdgeType.HOLD] == [
-        (ref(ISSUE), ref(77), "#77 closing")
-    ]
+    found = answered(cache, ISSUE, WIP, start_of=candidate)
+    # who: the holder of #77's own node (spec 162 sections 3 and 9), the holder its state names
+    hold_holder = found.graph.nodes[ref(77)].holder
+    assert hold_holder is not None
+    assert held(found) == {"hold": (hold_holder.value, "#77 closing", "the release hold #77 is open")}
+    assert [(e.src, e.dst) for e in found.graph.edges if e.type is EdgeType.HOLD] == [(ref(ISSUE), ref(77))]
 
 
 def test_s161_23_the_hold_clause_is_start_py_s_own() -> None:
@@ -309,12 +333,16 @@ def test_s161_23_the_hold_clause_is_start_py_s_own() -> None:
 
 # proves: S-161-5 (amended by S-162-11 and S-162-19)
 def test_s162_19_a_pull_request_carries_no_verdict_until_the_gate_judges_its_head(cache: Cache) -> None:
-    found = answer(cache, PULL)
-    assert found.detail.verdict is None
-    assert found.detail.verdict_error == f"not judged at {threads_head()[:7]}: the gate hasn't judged it yet"
+    found = answered(cache, PULL)
+    assert found.graph.detail.verdict is None
+    assert found.graph.detail.verdict_error == f"not judged at {threads_head()[:7]}: the gate hasn't judged it yet"
     sha7 = threads_head()[:7]
     assert taken(found) == ("unknown", "review")  # no stored verdict at its head: the gate judges it
     assert held(found) == {"verdict": ("agent", f"the gate's run of pr_gate.py at {sha7}", f"not judged at {sha7}")}
+    # S-162-28, S-162-35: the item misses a merge verdict at its head, and that is the agent's move
+    node = root(found.graph)
+    assert [(c.missing, c.who) for c in node.conditions] == [(f"a merge verdict at {sha7}", Holder.AGENT)]
+    assert node.holder is Holder.AGENT and node.ready is False
 
 
 def threads_head() -> str:
@@ -324,16 +352,15 @@ def threads_head() -> str:
 
 
 # proves: S-161-7 (amended by S-162-19)
-def test_s162_19_an_item_with_no_tick_reads_no_tick_recorded(cache: Cache) -> None:
+def test_s162_19_an_items_detail_names_no_walk_and_its_holder_is_its_conditions(cache: Cache) -> None:
+    """S-161-7's walk reading in the detail, amended by #4046 (section 9): the detail names no walk,
+    and the holder is its condition's `who`, whatever the gate record holds"""
     found = answer(cache, ISSUE)
-    assert found.detail.walk is None and found.detail.walk_error == "no tick recorded"
-    assert (root(found).holder, found.detail.own) == (Holder.MAINTAINER, "postponed")  # placed through its chain
-
-
-# proves: S-161-7 (amended by S-162-19)
-def test_s162_19_an_item_the_last_tick_didnt_walk_names_its_time(cache: Cache) -> None:
-    found = answer(cache, ISSUE, gate_state=GateRecord(at=T0))
-    assert found.detail.walk_error == "not walked by the last tick (2026-12-15 09:00 UTC)"
+    assert not {"walk", "walk_error", "reason", "until", "session", "tier"} & {
+        f.name for f in dataclasses.fields(found.detail)
+    }
+    assert (root(found).holder, found.detail.own) == (Holder.POSTPONED, "postponed")
+    assert answer(cache, ISSUE, gate_state=GateRecord(at=T0)) == found
 
 
 # -- S-161-24, amended by spec 162: what keeps an issue open is the graph's edges, and its step
@@ -434,10 +461,13 @@ def test_s162_16_the_graph_refuses_a_field_of_the_wrong_type(cache: Cache) -> No
             dataclasses.replace(found, **{name: wrong})  # type: ignore[arg-type]
 
 
-def test_s162_16_until_is_a_moment_printed_as_iso(cache: Cache) -> None:
+def test_s162_16_a_close_time_is_a_moment_printed_as_iso(cache: Cache) -> None:
+    """#4046: the detail's `until` went with the gate's walk reading; a closed item's `at` is a
+    moment printed as ISO in its place"""
     found = answer(cache, ISSUE)
-    found = dataclasses.replace(found, detail=dataclasses.replace(found.detail, until=T0))
-    assert present.json_of(found)["detail"]["until"] == "2026-12-15T09:00:00+00:00"  # type: ignore[index]
+    shown = items_graph.ClosedShown(items_graph.Outcome.COMPLETED, T0, None)
+    found = dataclasses.replace(found, detail=dataclasses.replace(found.detail, closed=shown))
+    assert present.json_of(found)["detail"]["closed"]["at"] == "2026-12-15T09:00:00+00:00"  # type: ignore[index]
 
 
 def test_s161_21_a_title_s_control_characters_print_escaped() -> None:
@@ -492,7 +522,7 @@ def test_s161_1_n_s_repo_is_listed_first_and_the_drill_lists_other_repos_by_the_
 def test_s162_10_under_fresh_a_hold_opened_since_still_holds(cache: Cache, lone: Forge) -> None:
     """F-2: --fresh (max_age 0) reads no list in the cache's read, and the hold is still read live"""
     lone.put(issue(77, labels=label.Labels.of(["shipmill-hold"])))
-    found = answer(cache, ISSUE, WIP, start_of=candidate, max_age=dt.timedelta(0))
+    found = answered(cache, ISSUE, WIP, start_of=candidate, max_age=dt.timedelta(0))
     assert set(held(found)) == {"hold"}
 
 
@@ -508,7 +538,7 @@ def test_s162_10_a_read_only_cache_still_lists_n_s_repo(tmp_path: Path, lone: Fo
         assert cache.mode is Mode.READ_ONLY
         lists = len(lone.list_reads)
         lone.put(issue(77, labels=label.Labels.of(["shipmill-hold"])))
-        assert set(held(answer(cache, ISSUE, WIP, start_of=candidate))) == {"hold"}
+        assert set(held(answered(cache, ISSUE, WIP, start_of=candidate))) == {"hold"}
         assert len(lone.list_reads) == lists + 1
         cache.close()
     finally:
@@ -558,7 +588,7 @@ def test_s162_10_an_issue_waiting_on_the_maintainer_counts_toward_questions(cach
     """F-4: an issue's NEEDS_DECISION is its state, with no row"""
     lone.put(issue(30))
     rules = Rules({**WIP.issues, 30: Triaged("NEEDS_DECISION", None, Holder.MAINTAINER)}, {})
-    found = answer(cache, ISSUE, rules, start_of=candidate, limits=item_answer.Limits(questions=1))
+    found = answered(cache, ISSUE, rules, start_of=candidate, limits=item_answer.Limits(questions=1))
     assert "1 item(s) wait on your answer" in held(found)["questions"][2]  # #30 alone: no pull row asks
 
 
@@ -589,11 +619,12 @@ def test_s162_10_a_stack_base_reads_as_stacked_from_the_list_reads_branch(cache:
     lone.put(dataclasses.replace(pull(PULL), labels=label.Labels.of(["needs-decision"])))
     base = {"kind": "blocker", "on": f"{REPO}#{BLOCKER}", "state": "open", "until": None, "vetoed": None}
     record = {"unheld": "NEEDS_PR", "holds": [{**base, "pr": f"#{PULL}"}]}
-    found = answer(cache, ISSUE, WIP, start_of=only(ISSUE, record))
+    found = answered(cache, ISSUE, WIP, start_of=only(ISSUE, record))
     assert set(held(found)) == {"stack"}
-    take = root(found).take
-    assert take is not None and take.because[0].on == ref(PULL)
-    assert [(e.dst, e.clears) for e in found.edges if e.type is EdgeType.STACK] == [(ref(PULL), take.because[0].clears)]
+    assert found.take.because[0].on == ref(PULL)
+    assert [e.dst for e in found.graph.edges if e.type is EdgeType.STACK] == [ref(PULL)]
+    (condition,) = root(found.graph).conditions  # section 9: said once, on the node at the stack edge's end
+    assert (condition.missing, condition.on) == (found.take.because[0].clears, ref(PULL))
 
 
 def test_s161_21_a_bidi_control_prints_escaped() -> None:
@@ -643,15 +674,17 @@ def test_s161_4_the_triage_groups_compare_start_records_with_holds() -> None:
 def test_s162_10_a_persons_issue_in_progress_is_not_agents_work(cache: Cache, lone: Forge) -> None:
     """F-6: as `triage.wip_room` counts (S-130-9), a person's item never counts in progress"""
     lone.put(issue(BLOCKER, closes=(ref(PULL),), labels=label.Labels.of(["human"])))
-    found = answer(cache, ISSUE, WIP, start_of=candidate, limits=item_answer.Limits(wip=1))
+    found = answered(cache, ISSUE, WIP, start_of=candidate, limits=item_answer.Limits(wip=1))
     assert taken(found) == ("yes", "build")
     lone.put(issue(BLOCKER, T0 + dt.timedelta(minutes=1), closes=(ref(PULL),), labels=label.Labels.of(["role:design"])))
-    assert "wip" not in held(answer(cache, ISSUE, WIP, start_of=candidate, limits=item_answer.Limits(wip=1)))
+    assert "wip" not in held(answered(cache, ISSUE, WIP, start_of=candidate, limits=item_answer.Limits(wip=1)))
 
 
 def test_s162_10_an_agents_issue_in_progress_still_counts(cache: Cache, lone: Forge) -> None:
-    found = answer(cache, ISSUE, WIP, start_of=candidate, limits=item_answer.Limits(wip=1))
+    found = answered(cache, ISSUE, WIP, start_of=candidate, limits=item_answer.Limits(wip=1))
     assert "wip" in held(found)
+    # S-162-29: the wip limit is the gate's queue's, no condition of the item, which reads ready
+    assert root(found.graph).ready is True and root(found.graph).conditions == ()
 
 
 def test_s162_19_an_issues_closing_pull_request_keeps_nothing_open(cache: Cache, forge: Forge) -> None:
@@ -984,11 +1017,11 @@ def test_3176_a_parents_open_sub_issue_is_never_its_stack_base(
         forge.put(issue(IDLE, parent=ref(PARENT)))
     forge.put(pull(CLOSER))
     shown = Rules({BUSY: Triaged("IN_PROGRESS", f"#{CLOSER}:open", Holder.NOBODY)})
-    found = answer(cache, PARENT, shown, start_of=only(PARENT, record))
-    take = root(found).take
-    assert take is not None
+    answered_parent = answered(cache, PARENT, shown, start_of=only(PARENT, record))
+    found = answered_parent.graph
+    take = answered_parent.take
     assert [(b.clause, b.on, b.clears) for b in take.because] == [(h.clause, h.on, h.clears) for h in gate_held]
-    assert root(found).needs == tuple(h.clears for h in gate_held)
+    assert [(c.on, c.missing) for c in root(found).conditions] == [(h.on, h.clears) for h in gate_held]
     assert not [e for e in found.edges if e.type is EdgeType.STACK]
     members = {e.src for e in found.edges if e.type is EdgeType.PART_OF and e.dst == ref(PARENT)}
     assert {ref(n) for n in children} <= members

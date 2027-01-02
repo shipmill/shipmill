@@ -20,8 +20,8 @@ from shipmill.domain.items import item_text
 from shipmill.domain.items.graph import Detail, Edge, ItemGraph, Node
 from shipmill.domain.items.graph_filter import (
     ItemGraphFilter,
+    view_item,
     view_members,
-    view_take,
     view_tree,
     view_waited_by,
     view_waits,
@@ -29,6 +29,7 @@ from shipmill.domain.items.graph_filter import (
 from shipmill.domain.items.item_rules import HeadsOf, TriageRules, Unreviewed
 from shipmill.domain.items.source import AS_IS
 from shipmill.domain.items.stacked import OpenHeads, listing_heads
+from shipmill.domain.items.walk import GateRecord
 from shipmill.domain.reference import ItemRef
 from shipmill.forge import goal_reads
 from shipmill.forge.gate_files import added_specs
@@ -50,14 +51,13 @@ from shipmill.ops.item_answer import (
 )
 from shipmill.store.answers import StoredReads
 from shipmill.store.cache import Cache
-from shipmill.store.gate_records import gate_record
 
 NAME = "items show"
 HELP = "say why an issue, a pull request or a goal is not done and who moves it, as its item graph (spec 158)"
 
 FILTERS: Mapping[ItemGraphFilter, Callable[[ItemGraph], ItemGraph]] = {
+    ItemGraphFilter.ITEM: view_item,
     ItemGraphFilter.TREE: view_tree,
-    ItemGraphFilter.TAKE: view_take,
     ItemGraphFilter.WAITS: view_waits,
     ItemGraphFilter.WAITED_BY: view_waited_by,
     ItemGraphFilter.MEMBERS: view_members,
@@ -177,7 +177,7 @@ def read(
     reading: Sources,
     repo: str | None = None,
     fresh: bool = False,
-    view: ItemGraphFilter = ItemGraphFilter.TREE,
+    view: ItemGraphFilter = ItemGraphFilter.ITEM,
 ) -> ItemsShown:
     """Spec 158, sections 5 and 6: the graph of an issue or pull request by its number, or of a
     goal of the direction by its id, G-n (S-161-28), in the checkout's repo or the one given.
@@ -185,7 +185,8 @@ def read(
     issues from the kept listing; D-217: fresh is a debugging read that reads everything from
     GitHub, the repo's list, the item, its links, the open set and the holds, and every repo they
     reach listed once (S-161-40). An item that can't be read is refused; a link that can't is a
-    node of the graph, unread"""
+    node of the graph, unread. Spec 162 section 9 (S-162-25): it reads none of the gate's own
+    records, so the answer is the same whatever the gate's files hold"""
     top = checkout.top(root)
     settings = ReadSettings.read(top)
     repo = repo or checkout.origin(top)
@@ -204,7 +205,7 @@ def read(
         once = ListedOnce(cache, lambda r: cache.listing(r, max_age)) if fresh else None
         source: ItemStore = cache if once is None else once
         listed: Listed = (lambda r: cache.listing(r, max_age)) if once is None else once.listing
-        gate = gate_record(found.folder, repo, found.own)
+        gate = GateRecord()  # section 9: no tick, walk reading or hand of the gate's
         rules = found.rules
         if isinstance(rules, TriageRules):  # #2857, D-239: a ready pull request's row reads the gate's review
             rules = rules.reviewed_by(gate_unreviewed(top, found.bot))
@@ -276,10 +277,10 @@ def run(argv: Sequence[str], reading: Sources | None = None) -> ItemsShown:
     parser.add_argument(
         "--view",
         choices=[name.value for name in ItemGraphFilter],
-        default=ItemGraphFilter.TREE.value,
-        help="print the part of the graph that answers one question: tree, the whole graph (the default); take,"
-        " will the gate take it; waits, what it waits on; waited-by, what waits on it; members, what belongs"
-        " to it (spec 163)",
+        default=ItemGraphFilter.ITEM.value,
+        help="print the part of the graph that answers one question: item, the item and its direct links (the"
+        " default); tree, the whole graph; waits, what it waits on; waited-by, what waits on it; members, what"
+        " belongs to it (spec 163); whether and when the gate works on it is shipmill status's answer",
     )
     args = parser.parse_args(argv)
     through = Sources.of(Host.now()) if reading is None else reading

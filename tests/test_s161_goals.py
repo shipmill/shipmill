@@ -10,7 +10,7 @@ from shipmill.domain.errors import ShipmillError
 from shipmill.domain.items import goal_state_rows, item_marks
 from shipmill.domain.items.goal import GoalEnd, GoalFacts
 from shipmill.domain.items.goal_state import GoalState, goal_state
-from shipmill.domain.items.graph import Action, Answer, Because, Node, Take
+from shipmill.domain.items.graph import ItemCondition, Node
 from shipmill.domain.items.holder import GOAL_HOLDER, Holder
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.plan_rows import Goal, PlanRow
@@ -110,9 +110,9 @@ def test_s161_27_a_goals_facts_carry_a_goal_ref_and_a_well_formed_end() -> None:
 def line(
     number: int, state: str | None = "PLAN_OPEN", holder: Holder | None = Holder.MAINTAINER
 ) -> tuple[ItemRef, Node]:
-    """Spec 162 section 3: an open member as the graph holds it, a node by its ref"""
-    take = Take(Answer.NO, Action.NONE, None, (Because("state", None, f"reads {state}", "x", Holder.NOBODY),))
-    node = Node(Kind.ISSUE, f"issue {number}", (), True, state, holder, ("x",), take, False)
+    """Spec 162 sections 3 and 9: an open member as the graph holds it, a node by its ref"""
+    conditions = (ItemCondition("x", None, holder or Holder.NOBODY),)
+    node = Node(Kind.ISSUE, f"issue {number}", None, (), True, state, holder, False, conditions, False)
     return ItemRef(REPO, number), node
 
 

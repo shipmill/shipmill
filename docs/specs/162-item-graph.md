@@ -1,6 +1,6 @@
 # S-162: Item graph: items show answers with one typed graph of nodes that carry the gate's take and typed edges, and prints only that graph
 
-status: approved
+status: built
 serves: G-15, G-23
 
 ## Problem
@@ -939,3 +939,19 @@ period, as section 6's did.
 
   The issue the spec named first, #3114, was unblocked by then (#3113 closed): #3114 read in
   3.57 s and #3113 in 3.95 s, no `gh` run, #3113 with one blocking edge in, from #3114
+- S-162-25, S-162-26, S-162-27, S-162-28, S-162-29, S-162-30, S-162-31, S-162-32, S-162-33,
+  S-162-34 and S-162-35: built in #4046 (section 9). S-162-25, S-162-26, S-162-29, S-162-30,
+  S-162-31, S-162-33, S-162-34 and S-162-35: `tests/test_s162_item_answer.py` (`items show N --json` byte for byte with
+  and without a `tick.json` walking N HANDED and a `handed.json` handing it, for #4 and the pull
+  request #9; no key of the gate's queue at any depth in each `--view` of an issue, a pull request
+  and a goal; `ready` on the #4014 case, `wip` alone and a held `READY`; `detail.pull`,
+  `detail.closed` and `detail.goals` on each case the criteria name; no skill or doc naming a field
+  or view that went; the holder rule over each `who` in each order, a chain of three, a cycle of two
+  and each issue state of the state table). S-162-27 and S-162-28: `tests/test_s162_take.py` on the
+  fixtures of S-162-10, S-162-11 and S-162-15, and the answer's JSON saying each condition once.
+  S-162-32: `tests/test_s162_output.py`. S-162-34: `tests/test_s161_live_at_write.py`, whose
+  S-161-37 fixtures print the same take as before (`who agent` on the hold), and a hand in the
+  gate's files still holds `claim --build`. `start.holds`, `start.take` and the gate's walk are
+  unchanged: `tests/test_start.py`, `tests/test_s173_start.py` and the take's own tests pass as they
+  were. Holds. `start.missing` words a condition's fact from the take's entry, so the take `claim N
+  --build` prints keeps its `clears` as before

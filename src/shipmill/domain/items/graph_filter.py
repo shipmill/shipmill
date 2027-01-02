@@ -4,7 +4,7 @@ Lifted beside `ItemGraph` from `present.py` (P-4), with the walk they share with
 trees, and `views.GraphView` renamed `ItemGraphFilter` (P-1), so "view" names one thing (spec
 166 build 4); the trees themselves are the graph's view's, in `views/items_show.py` (P-3)"""
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable
 from enum import StrEnum
 
 from shipmill.domain.items.graph import Edge, EdgeType, ItemGraph
@@ -13,11 +13,11 @@ from shipmill.domain.reference import ItemRef
 
 
 class ItemGraphFilter(StrEnum):
-    """S-163-1: the `--view` names of `items show N` and `items show G-n`, in this order; `tree`,
-    the whole graph, is the default"""
+    """S-163-1, S-163-4 (#4046): the `--view` names of `items show N` and `items show G-n`, in this
+    order; `item`, the root and its direct links, is the default, and `tree` the whole graph"""
 
+    ITEM = "item"
     TREE = "tree"
-    TAKE = "take"
     WAITS = "waits"
     WAITED_BY = "waited-by"
     MEMBERS = "members"
@@ -110,48 +110,15 @@ def kept(graph: ItemGraph, edges: Iterable[Edge], refs: Iterable[ItemRef] = ()) 
     )
 
 
+def view_item(graph: ItemGraph) -> ItemGraph:
+    """S-163-5 (#4046): the item and its direct links: the root, every edge with the root at one
+    end, of any type and in either direction, and the node at each such edge's other end"""
+    return kept(graph, (e for e in graph.edges if graph.root in (e.src, e.dst)))
+
+
 def view_tree(graph: ItemGraph) -> ItemGraph:
-    """S-163-2: the whole graph, all four questions"""
+    """S-163-2: the whole graph"""
     return graph
-
-
-# spec 162 section 4: the edge a take's entry names, by its clause: out of the node, a blocking
-# clause's own type (a blocker's `waits_on`, or `stack` on a stack base), an unread relation's
-# (`waits_on`, or `part_of` for an unread parent); then into it, `part_of` from a sub-issue and
-# `closes` from a pull request in progress
-NAMED_BY: Mapping[str, tuple[EdgeType, ...]] = {
-    "blocker": (EdgeType.WAITS_ON, EdgeType.STACK),
-    "stack": (EdgeType.STACK, EdgeType.WAITS_ON),
-    "spec": (EdgeType.SPEC,),
-    "hold": (EdgeType.HOLD,),
-    "revert": (EdgeType.REVERT,),
-    "veto": (EdgeType.VETO,),
-    "unread": (EdgeType.WAITS_ON, EdgeType.PART_OF),
-}
-
-
-def named_edge(graph: ItemGraph, clause: str, on: ItemRef) -> Edge | None:
-    """The one edge between the root and on that the root's take entry of clause names; None
-    when the graph has none of them"""
-    out = {e.type: e for e in graph.edges if e.src == graph.root and e.dst == on}
-    into = {e.type: e for e in graph.edges if e.src == on and e.dst == graph.root}
-    for kind in NAMED_BY.get(clause, ()):
-        if kind in out:
-            return out[kind]
-    for kind in (EdgeType.PART_OF, EdgeType.CLOSES):
-        if kind in into:
-            return into[kind]
-    return None
-
-
-def view_take(graph: ItemGraph) -> ItemGraph:
-    """S-163-2, question 1: the root and, for each `because` entry of its take whose `on` is set,
-    that node and the edge spec 162 section 4 names for it; an entry with `on` null keeps nothing"""
-    take = graph.nodes[graph.root].take
-    named = [] if take is None else [b for b in take.because if b.on is not None and b.on in graph.nodes]
-    refs = [b.on for b in named if b.on is not None]
-    edges = [e for b in named if b.on is not None and (e := named_edge(graph, b.clause, b.on)) is not None]
-    return kept(graph, edges, refs)
 
 
 def view_waits(graph: ItemGraph) -> ItemGraph:

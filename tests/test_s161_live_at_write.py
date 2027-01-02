@@ -1,6 +1,7 @@
 """Spec 161 section 10 (D-217, #3196): the writes that depend on holds read them live. `claim N --build`
 checks N's start at the claim, its item reads through a `Forge` and its claims on a `Replay`"""
 
+import dataclasses
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,7 @@ from shipmill.forge import item_list
 from shipmill.forge.claim_refs import ClaimRefs
 from shipmill.forge.writer import AppReach, OneCall, Writer
 from shipmill.host.origin_head import state_folder
+from shipmill.ops import item_answer
 from shipmill.ops.claim import Claimed, ClaimList, Outcome, read_claims
 from shipmill.store.cache import Cache
 from shipmill.store.token_files import TokenFiles
@@ -31,6 +33,7 @@ from .test_s158_items_show import checkout as checkout  # noqa: F401  (a fixture
 from .test_s158_items_show import forge as forge  # noqa: F401  (a fixture)
 from .test_s161_items_show import WIP, candidate
 from .test_s161_items_show import lone as lone  # noqa: F401  (a fixture)
+from .test_s162_item_answer import gate_files
 
 HOLD = label.Labels.of(["shipmill-hold"])
 YES = graph.Take(graph.Answer.YES, graph.Action.BUILD, None, ())
@@ -105,7 +108,7 @@ class Claims:
         )
         self._reading = reading(forge)
 
-    def start(self, here: Desk[object], item: ItemRef, other: Claim | None) -> graph.ItemGraph:
+    def start(self, here: Desk[object], item: ItemRef, other: Claim | None) -> item_answer.Answered:
         return item_read.live(self._reading, item_read.ReadSettings(), here.top, item, other)
 
     def run(self, *words: str) -> Claimed | ClaimList:
@@ -157,6 +160,27 @@ def test_s161_37_a_start_the_live_read_finds_free_is_claimed_and_its_rows_writte
     (read,) = read_claims(claims.hub)
     assert read.claim is not None and read.claim.holder == MINE
     assert kept(checkout, lone) == (ISSUE, PULL, BLOCKER)
+
+
+# proves: S-162-34
+def test_s162_34_claim_build_reads_the_take_beside_the_graph_and_keeps_the_gates_hand(
+    checkout: Path, lone: Forge
+) -> None:
+    """Spec 162 section 9: `claim N --build` reads the root's take `ops/item_answer.py` returns beside
+    the graph, no node's (a node carries none), with the gate's own records as before: a hand within
+    its retry still holds the claim, though `items show` names no hand"""
+    assert "take" not in {f.name for f in dataclasses.fields(graph.Node)}
+    claims = Claims(checkout, lone)
+    answered = claims.start(claims._desk, ref(ISSUE), None)
+    assert answered.take.answer is graph.Answer.YES and answered.graph.nodes[ref(ISSUE)].ready is True
+    gate_files(checkout)
+    found = claims.build()
+    assert found.outcome is Outcome.NOT_READY and claims.replay.writes == []
+    assert found.take is not None and [b.clause for b in found.take.because] == ["hand"]
+    assert claimed_lines(found)[1:] == [
+        "take: no build when=2026-12-15T18:00:00+00:00",  # the walk reading's until, before the hand's retry
+        f"  hand: the last tick handed it to a session; clears the session s-{ISSUE}'s end; who agent",
+    ]
 
 
 # -- S-161-38: an issue alone, the holder's own claim holds nothing

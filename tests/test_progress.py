@@ -15,7 +15,7 @@ from shipmill.commands import progress as command
 from shipmill.commands.frame import Desk
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.start import unread_take
-from shipmill.domain.items.graph import Detail, Edge, EdgeType, ItemGraph, Node
+from shipmill.domain.items.graph import Detail, Edge, EdgeType, ItemGraph, Node, conditions_of
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.state import Triaged
@@ -35,7 +35,7 @@ from .gh_main import main
 from .test_app import key_file
 from .test_s158_item_cache import T0, Forge, iso, issue
 from .test_s161_items_show import WIP
-from .test_s161_live_at_write import YES, reading
+from .test_s161_live_at_write import reading
 from .write_world import BOT, CONFIG, NUMBER, REPO, World, comment, landed
 
 NOW = dt.datetime(2026, 12, 24, 9, 5, tzinfo=dt.UTC)
@@ -269,7 +269,7 @@ def told(world: World, forge: Forge, *argv: str) -> list[str]:
     """The lines of the comment `progress 7 --holds` writes, its item graph read from forge"""
 
     def holds(here: Desk[ProgressHub], number: int) -> ItemGraph:
-        return item_read.live(reading(forge, RULES), item_read.ReadSettings(), here.top, on(number), None)
+        return item_read.live(reading(forge, RULES), item_read.ReadSettings(), here.top, on(number), None).graph
 
     effect = command.run(["7", "--text", "Waits", "--holds", *argv, "--repo", str(world.root)], world.desk, holds)
     body = effect.result.lines[0] if effect.result.dry_run else world.bodies[-1]
@@ -315,8 +315,20 @@ def test_s161_39_an_unread_item_is_listed_with_why_on_one_line() -> None:
     root, gone = on(1), on(2)
     why = "HTTP 502\nx\u202e"
     nodes = {
-        root: Node(Kind.ISSUE, "t", (), True, "BLOCKED", Holder.POSTPONED, (), YES, False),
-        gone: Node(None, None, (), None, None, None, ("a read that succeeds",), unread_take(why), False, why),
+        root: Node(Kind.ISSUE, "t", None, (), True, "BLOCKED", Holder.POSTPONED, True, (), False),
+        gone: Node(
+            None,
+            None,
+            None,
+            (),
+            None,
+            None,
+            None,
+            False,
+            conditions_of(unread_take(why), True),  # spec 162 section 9: "a read that succeeds", on nothing
+            False,
+            why,
+        ),
     }
     graph = ItemGraph(root, NOW, nodes, (Edge(root, gone, EdgeType.WAITS_ON),), Detail())
     assert with_holds("Text", graph).splitlines() == [

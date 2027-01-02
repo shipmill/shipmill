@@ -16,10 +16,11 @@ from shipmill import cli_command
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.claim import PREFIX, Claim, ClaimNumber, Holder, Until
 from shipmill.domain.gate.claim_hub import ClaimsHub, RefNotMoved, RefTip
-from shipmill.domain.items.graph import Action, Answer, ItemGraph, Take
+from shipmill.domain.items.graph import Action, Answer, Take
 from shipmill.domain.items.hub import Unsettled
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.reference import ItemRef
+from shipmill.ops.item_answer import Answered
 from shipmill.ops.refusal import Code, refuse
 from shipmill.ops.result import Result
 
@@ -123,8 +124,9 @@ class Claimed(Result):
     take: Take | None = None
 
 
-type Start = Callable[[Claim | None], ItemGraph]
-"""The item's graph read live, given another holder's live claim on it"""
+type Start = Callable[[Claim | None], Answered]
+"""The item's graph read live, and its take beside it (spec 162 section 9), given another holder's
+live claim on it"""
 
 
 def claim(
@@ -195,15 +197,14 @@ def _standing(hub: ClaimsHub, number: ClaimNumber, now: dt.datetime) -> Claim | 
     return read.claim if read is not None and read.live(now) else None
 
 
-def _start_take(graph: ItemGraph, item: ItemRef) -> Take:
-    node = graph.nodes[graph.root]
+def _start_take(found: Answered, item: ItemRef) -> Take:
+    """S-162-34: the root's take `ops/item_answer.py` gives beside its graph, no node's"""
+    node = found.graph.nodes[found.graph.root]
     if node.kind is not Kind.ISSUE:
         kind = "an unread item" if node.kind is None else f"a {node.kind.value}"
         said = f"claim --build takes an issue, and {item} is {kind}; no claim was written"
         raise refuse(Code.NOT_THIS_KIND, said, rule="S-161-38")
-    if node.take is None:
-        raise ShipmillError(f"{item}'s graph gave its root no take; no claim was written")
-    return node.take
+    return found.take
 
 
 @dataclass(frozen=True, slots=True)

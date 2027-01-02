@@ -438,8 +438,10 @@ repo (spec 130, spec 131).
 A session handed a build row starts it. A session handed something else starts no build it
 judged itself (an implement verdict made in the same pass) when the prompt carries the
 `Questions limit:` line, as today; the gate's next walk hands that build if the predicate holds.
-The gate's listing (`gate --dry-run --walk`) and `items show` print the clause that holds an item, so "waits for room" or "stacked
-on a pull request that waits on your answer" never reads `needs attention`.
+The gate's listing (`gate --dry-run --walk`) and `shipmill status` print the clause that holds an item, so "waits for room" or
+"stacked on a pull request that waits on your answer" never reads `needs attention`; `items show` names what the item itself
+lacks as its `conditions`, and whether it is `ready`, and leaves the clauses of the gate's queue (a hand, a claim, `wip`,
+`questions`, the land window) to them (spec 162 section 9).
 
 ### 3.3 A session's outcome
 
@@ -535,7 +537,8 @@ Each is its own spec, accepted on its own. Earlier ones don't wait on later ones
    impact and the list read then see every issue-on-issue wait. W10's source is the spec pull
    request's first line, read by TS. The `blocked` label (W14) goes here (4.2)
 4. **The start predicate.** The walk's predicate as 3.2, the stack clause included; the gate's
-   listing and `items show` name the clause that holds an item; the skill prose that re-decides (the `wip`
+   listing and `shipmill status` name the clause that holds an item, and `items show` the item's own
+   `conditions` (spec 162 section 9); the skill prose that re-decides (the `wip`
    paragraph, "Ready to stack") points to the gate. Needs a new `D-n` refining D-58, D-87 and
    D-142 for the start rule. Its `wip` clause covers #2312's case for repos that keep `wip`
    until it is removed

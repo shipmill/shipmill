@@ -1,6 +1,6 @@
 # S-163: items show views: a pure function from graph to graph per question, chosen by --view
 
-status: approved
+status: built
 serves: G-15, G-23
 
 ## Problem
@@ -231,3 +231,10 @@ spec 162's output, so it needs no hold and no skill change.
   two edges, one `(cycle)`, in `waits` and `waited-by`; holds. `present.graph_text`'s trees and
   the views share one walk, `present.walked`, and spec 162's tests of the whole graph's text pass
   as they were
+- S-163-4 and S-163-5: built in #4046, `tests/test_s163_views.py`: `items show N` with no
+  `--view` prints byte for byte what `--view item` prints and `present.json_of` of the `item`
+  view's graph, `--view tree` the whole graph's; `--view take` exits 2 naming the five views, and
+  the help names no take; `view_item` on the issue root fixture and the pull request root keeps
+  the root, each edge with the root at one end and its other node, gives itself again and passes
+  S-162-2's checks, and its text prints each kept edge one level deep with the `part of`, `closed
+  by` and `closes` lines; S-163-1 to S-163-3 as #4046 amends them pass there too. Holds

@@ -625,9 +625,10 @@ BUG = Written(marked("Crash on start"), ("bug",))
 def unknown(tmp_path: Path, item: dict[str, Any], capsys: pytest.CaptureFixture[str], config: str = HEADLESS) -> None:
     """Both commands say that the author isn't known, name nobody who holds the issue, and say why"""
     found = shown(tmp_path, item, capsys, config, None)
-    assert (found["state"], found["holder"], found["take"]["answer"]) == ("AUTHOR_UNKNOWN", "nobody", "unknown")
-    [why] = found["take"]["because"]
-    assert why["clause"] == "unread" and "login" in why["reason"] and why["who"] == "nobody"
+    # spec 162 section 9 (#4046): not ready, its one condition a read that knows the App's login
+    assert (found["state"], found["holder"], found["ready"]) == ("AUTHOR_UNKNOWN", "nobody", False)
+    [why] = found["conditions"]
+    assert "login" in why["missing"] and why["who"] == "nobody" and why["on"] is None
     answer = answered(tmp_path, item, *NAMING, config=config)
     for group in ("waits_on_you", "waits_on_others", "next"):
         assert answer[group]["items"] == [], group

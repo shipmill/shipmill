@@ -1,7 +1,8 @@
 """Spec 162 part 2 (#3121), section 3: the gate's take per node, built by `start.take` alone
 (S-162-9), for an issue (S-162-10), a pull request (S-162-11) and a goal (S-162-15); #3119's
-`clears` (S-162-12); `when` (S-162-14); and section 4's one source for `needs` and `clears`
-(S-162-13), on `start.take`'s fixtures and on the graphs `items_show.answer` builds"""
+`clears` (S-162-12); `when` (S-162-14); and, as #4046 amends it (section 9), each entry of a take
+less the gate's queue's shown once as a condition of the item, a fact with no command in it
+(S-162-27, S-162-28), in place of S-162-13's `needs` and edge `clears`"""
 
 import ast
 import datetime as dt
@@ -15,24 +16,16 @@ from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.start import Candidate, Facts, Room
 from shipmill.domain.gate.start_record import Hold, Start
 from shipmill.domain.items import graph as items_graph
-from shipmill.domain.items import graph_build, label
 from shipmill.domain.items import verdict as items_verdict
 from shipmill.domain.items.clause import Clause, HoldState, Kind
-from shipmill.domain.items.graph import EdgeType, ItemGraph
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.listing import Blocker, Source
 from shipmill.domain.reference import ItemRef
-from shipmill.ops import item_answer
-from shipmill.store.cache import Cache
 
 from . import source_tree
-from .test_s158_item_cache import REPO as REPO_W  # the item cache fixtures' repo
-from .test_s158_item_cache import Forge, issue
-from .test_s158_items_show import BLOCKER, ISSUE, PULL
 from .test_s158_items_show import cache as cache  # noqa: F401  (a fixture)
 from .test_s158_items_show import clock as clock  # noqa: F401  (a fixture)
 from .test_s158_items_show import forge as forge  # noqa: F401  (a fixture)
-from .test_s161_items_show import WIP, answer, candidate
 from .test_s161_items_show import lone as lone  # noqa: F401  (a fixture)
 
 SRC = Path(start.__file__).parent
@@ -345,65 +338,92 @@ def test_s162_14_when_is_the_earliest_of_each_source_and_null_with_none() -> Non
     assert start.take(both, NOW).when == NOW + HOUR
 
 
-# -- S-162-13: needs, an edge's clears and the take's because are one fact
+# -- S-162-27, S-162-28 (#4046, section 9): each entry of a take, less the gate's queue's, is one
+# condition of the item, a fact with no command in it; S-162-13's needs and clears are gone
 
 
-def invariants(graph: ItemGraph) -> None:
-    """Section 4 on a whole graph: each node's needs are its because's clears in order; each
-    entry with `on` names a node joined to it by exactly one edge carrying its clears, of the
-    clause's type; and no other edge carries a clears"""
-    named: set[tuple[object, ...]] = set()
-    for ref, node in graph.nodes.items():
-        take = node.take
-        if take is None:
-            assert node.needs == ()
-            continue
-        assert node.needs == tuple(b.clears for b in take.because)
-        for b in take.because:
-            if b.on is None or b.on not in graph.nodes:
-                continue
-            between = [e for e in graph.edges if {e.src, e.dst} == {ref, b.on} and e.clears == b.clears]
-            assert len(between) == 1, (ref, b)
-            edge = between[0]
-            if edge.src == ref:
-                assert edge.type in graph_build.CLAUSE_TYPES[b.clause], (ref, b, edge)
-            else:
-                assert edge.type in (EdgeType.PART_OF, EdgeType.CLOSES), (ref, b, edge)
-            named.add(edge.key)
-    assert all(e.clears is None for e in graph.edges if e.key not in named)
+HOLDERS = {BLOCKED_ON: Holder.MAINTAINER, at(3200): Holder.AGENT, at(3201): Holder.AGENT, at(3202): Holder.AGENT}
 
 
-def test_s162_13_needs_and_clears_read_off_the_take_on_items_shows_graphs(cache: Cache, lone: Forge) -> None:
-    lone.put(issue(40))
-    lone.put(issue(77, labels=label.Labels.of(["shipmill-hold"])))
-    base = {"kind": "blocker", "on": f"{REPO_W}#40", "state": "open", "until": None, "vetoed": None, "pr": None}
-    record = {"unheld": "NEEDS_PR", "holds": [base]}
-    graphs = [
-        answer(cache, ISSUE, WIP, start_of=lambda derivation: lambda facts: record if facts.number == ISSUE else None),
-        answer(cache, ISSUE, WIP, start_of=candidate, limits=item_answer.Limits(wip=1, questions=1)),
-        answer(cache, PULL, WIP),
-        answer(cache, 40, WIP),
+def fixture_takes() -> list[tuple[bool, items_graph.Take]]:
+    """The takes of S-162-10's, S-162-11's and S-162-15's fixtures, each with whether its item is
+    open"""
+    found: list[tuple[bool, items_graph.Take]] = [
+        (False, start.take(start.IssueTake(N, False), NOW)),
+        (True, start.take(start.IssueTake(N, True, unread=((BLOCKED_ON, "HTTP 502"),)), NOW)),
+        (True, start.take(start.IssueTake(N, True, "NEEDS_DECISION", Holder.MAINTAINER, why="the answer"), NOW)),
+        (True, start.take(subject(hand=start.Hand(GateSession("abc"), NOW + HOUR)), NOW)),
+        (True, start.take(subject(hold(Kind.BLOCKER, 3113, state=HoldState.CLOSED)), NOW)),
+        (True, start.take(subject(Hold(Kind.FOUND, f"{REPO}#3114", HoldState.OPEN)), NOW)),
+        (False, start.take(pulled(open=False, merged=True), NOW)),
+        (True, start.take(pulled(asked=True, verdict=verdict("READY")), NOW)),
+        (True, start.take(pulled(waits=(at(50),), verdict=verdict("READY")), NOW, {at(50): Holder.AGENT})),
+        (True, start.take(pulled(), NOW)),
+        (True, start.take(pulled(error="unread at abc1234: HTTP 502"), NOW)),
+        (True, start.take(pulled(verdict=verdict("READY")), NOW)),
+        (True, start.take(pulled(verdict=start.Verdict("QUEUED", queued=("outside",), opens=NOW + HOUR)), NOW)),
+        (True, start.take(pulled(verdict=verdict("PENDING")), NOW)),
+        (True, start.take(start.GoalTake(ItemRef(REPO, goal="G-1"), "no open plan", None), NOW)),
+        (True, start.take(pulled(verdict=verdict("FAILED", "maintainer", "gate")), NOW)),
+        (True, start.take(pulled(verdict=verdict("FAILED", "gate", "you")), NOW)),
     ]
-    for graph in graphs:
-        invariants(graph)
-    held = graphs[0].nodes[graphs[0].root]
-    assert held.needs and [e.clears for e in graphs[0].edges if e.clears] != []
+    for holds, facts in (
+        ((hold(Kind.BLOCKER, 3113),), Facts(REPO)),
+        ((hold(Kind.BLOCKER, 3113, pr=3210),), Facts(REPO, opened=frozenset({3210}), asked_items=frozenset({3210}))),
+        ((hold(Kind.SPEC, 3200),), Facts(REPO)),
+        ((hold(Kind.REVERT, 3201),), Facts(REPO)),
+        ((hold(Kind.VETO, 3202, until=NOW + HOUR),), Facts(REPO)),
+        ((), Facts(REPO, wip=Room(1, (5,)))),
+        ((), Facts(REPO, asked=start.Asked(1, (5,)))),
+        ((), Facts(REPO, held=(77, 78))),
+    ):
+        found.append((True, start.take(subject(*holds, facts=facts), NOW, HOLDERS)))
+    return found
 
 
-def test_s162_13_an_issue_in_progress_clears_over_its_closes_edge(cache: Cache, forge: Forge) -> None:
-    """#11 is IN_PROGRESS with `#9:open` as its note, #9 closing it: its state entry is on #9, and
-    the `closes` edge from #9 carries its clears"""
-    graph = answer(cache, BLOCKER, WIP)
-    invariants(graph)
-    node = graph.nodes[graph.root]
-    assert node.needs == (f"{REPO_W}#{PULL} merging",)
-    (edge,) = [e for e in graph.edges if e.clears is not None and e.dst == graph.root]
-    assert (edge.src.number, edge.type) == (PULL, EdgeType.CLOSES)
+def shown_conditions(take: items_graph.Take, opened: bool) -> tuple[items_graph.ItemCondition, ...]:
+    return items_graph.conditions_of(take, opened, start.missing)
 
 
-def test_s162_13_the_unit_takes_name_a_clause_with_a_type_or_a_membership() -> None:
-    """Every clause start.take names with an item maps to the edge that holds it (section 4)"""
-    for clause in Clause:
-        if clause in (Clause.CLAIM, Clause.WIP, Clause.QUESTIONS, Clause.FOUND):  # spec 165: found names no item
+def test_s162_27_a_roots_conditions_are_its_takes_entries_less_the_gate_queues() -> None:
+    for opened, take in fixture_takes():
+        conditions = shown_conditions(take, opened)
+        if not opened:
+            assert conditions == ()
             continue
-        assert graph_build.CLAUSE_TYPES[clause.value]
+        kept = [b for b in take.because if b.clause not in ("hand", "claim", "wip", "questions", "window")]
+        assert [(c.on, c.who) for c in conditions] == [(b.on, b.who) for b in kept]
+        assert [c.missing for c in conditions] == [start.missing(b) for b in kept]
+        assert len(set(conditions)) == len(conditions)
+
+
+def test_s162_27_a_condition_said_twice_by_a_take_is_one_condition() -> None:
+    take = start.take(pulled(waits=(at(50), at(51))), NOW, {at(50): Holder.AGENT, at(51): Holder.AGENT})
+    (first, second) = take.because
+    # two entries that say the same fact on the same item, as a blocker and a stack hold on one base would
+    stacked = items_graph.Because("stack", at(50), "stacked on #50", first.clears, first.who)
+    same = items_graph.Take(take.answer, take.action, None, (first, stacked))
+    assert items_graph.conditions_of(same, True) == (items_graph.ItemCondition(first.clears, at(50), Holder.AGENT),)
+    assert len(items_graph.conditions_of(take, True)) == 2 and second.on == at(51)
+
+
+def test_s162_28_no_condition_holds_a_command() -> None:
+    for opened, take in fixture_takes():
+        for c in shown_conditions(take, opened):
+            assert not any(word in c.missing for word in ("`", "shipmill ", "uvx ", "gh ", "pr_gate.py")), c
+
+
+def test_s162_28_a_pull_request_not_judged_at_its_head_misses_a_merge_verdict() -> None:
+    (condition,) = shown_conditions(start.take(pulled(), NOW), True)
+    assert condition == items_graph.ItemCondition(f"a merge verdict at {HEAD}", None, Holder.AGENT)
+    self_found = start.take(subject(Hold(Kind.FOUND, f"{REPO}#3114", HoldState.OPEN)), NOW)
+    assert [c.missing for c in shown_conditions(self_found, True)] == ["the maintainer's acceptance"]
+    # a state note that holds a command gives way to the state table's fact (spec 127)
+    noted = start.take(start.IssueTake(N, True, "VERIFY_DUE", Holder.AGENT, note="run `shipmill check 1`"), NOW)
+    noted_conditions = items_graph.conditions_of(noted, True, lambda b: start.missing(b, "VERIFY_DUE"))
+    assert [c.missing for c in noted_conditions] == ["a run of its ## Check"]
+    fixed_by_a_command = start.Verdict("FAILED", (("CONFLICT", "m", "`gh pr merge`", "maintainer"),))
+    refused = start.take(pulled(verdict=fixed_by_a_command), NOW)
+    assert [c.missing for c in shown_conditions(refused, True)] == ["its CONFLICT refusal cleared"]
+    # the take itself is as section 3 gives it: `claim N --build` prints it unchanged (S-162-34)
+    assert start.take(pulled(), NOW).because[0].clears == f"the gate's run of pr_gate.py at {HEAD}"

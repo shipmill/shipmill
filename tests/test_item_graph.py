@@ -8,7 +8,7 @@ import ast
 import datetime as dt
 import importlib.util
 import json
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -42,14 +42,14 @@ G1 = ItemRef(REPO, goal="G-1")
 G2 = ItemRef(REPO, goal="G-2")
 
 
-def yes(_: ItemRef) -> Take:
+def yes(_: ItemRef, __: graph_build.Holders) -> Take:
     return YES
 
 
 def build(
     facts: Mapping[ItemRef, graph_build.Facts],
     root: ItemRef,
-    take_of: Callable[[ItemRef], Take] = yes,
+    take_of: graph_build.TakeOf = yes,
     starts: Mapping[ItemRef, graph_build.StartRecord] | None = None,
 ) -> ItemGraph:
     rows = {r: f for r, f in facts.items() if isinstance(f, ItemFacts)}
@@ -73,17 +73,18 @@ def edges(graph: ItemGraph) -> set[tuple[int, int | str, str]]:
     return {(e.src.item, e.dst.item, e.type.value) for e in graph.edges}  # type: ignore[misc]
 
 
-def node(take: Take | None = YES, **fields: Any) -> Node:
+def node(ready: bool | None = True, **fields: Any) -> Node:
     found: dict[str, Any] = {
         "kind": Kind.ISSUE,
         "title": "t",
+        "url": None,
         "labels": (),
         "open": True,
         "state": None,
         "holder": None,
-        "needs": (),
-        "take": take,
-        "truncated": take is None,
+        "ready": ready,
+        "conditions": (),
+        "truncated": ready is None,
     }
     return Node(**(found | fields))
 
@@ -137,10 +138,14 @@ def test_s162_2_the_graph_refuses_what_doesnt_fit() -> None:
         graph_of(two, (later, waits))
     with pytest.raises(ValueError, match="EdgeType order"):
         graph_of({**two, ref(3): node()}, (Edge(ref(1), ref(3), EdgeType.WAITS_ON), waits))
-    with pytest.raises(ValueError, match="truncated node carries no take"):
+    # S-162-2 as #4046 amends it: ready and conditions in place of the take
+    with pytest.raises(ValueError, match="truncated node carries no ready and no condition"):
         graph_of({ref(1): node(truncated=True)})
-    with pytest.raises(ValueError, match="expanded node carries its take"):
-        graph_of({ref(1): node(take=None, truncated=False)})
+    blocked = items_graph.ItemCondition("#2 closing", ref(2), Holder.AGENT)
+    with pytest.raises(ValueError, match="truncated node carries no ready and no condition"):
+        graph_of({ref(1): node(ready=None, conditions=(blocked,))})
+    with pytest.raises(ValueError, match="expanded node says whether it is ready"):
+        graph_of({ref(1): node(ready=None, truncated=False)})
     assert graph_of(two, (waits, later)).edges == (waits, later)
 
 
@@ -149,9 +154,7 @@ def test_s162_2_json_of_prints_nodes_keyed_by_each_refs_text() -> None:
     printed = present.json_of(found)
     assert list(printed) == ["root", "as_of", "nodes", "edges", "detail"]
     assert list(printed["nodes"]) == [f"{REPO}#1", f"{REPO} G-1"]  # type: ignore[call-overload]
-    assert printed["edges"] == [
-        {"src": f"{REPO}#1", "dst": f"{REPO} G-1", "type": "part_of", "clears": None, "cycle": False}
-    ]
+    assert printed["edges"] == [{"src": f"{REPO}#1", "dst": f"{REPO} G-1", "type": "part_of", "cycle": False}]
     json.dumps(printed, allow_nan=False)  # every value has its JSON form
     with pytest.raises(TypeError, match="no two keys print as one"):
         present.plain({ref(1): 1, f"{REPO}#1": 2})
@@ -162,6 +165,9 @@ def test_s162_a_node_and_a_take_refuse_what_doesnt_fit() -> None:
         node(labels=("b", "a"))
     with pytest.raises(ValueError, match="unread node"):
         node(unread="gone", open=True)
+    twice = items_graph.ItemCondition("#2 closing", ref(2), Holder.AGENT)
+    with pytest.raises(ValueError, match="each condition once"):
+        node(conditions=(twice, twice))
     with pytest.raises(ValueError, match="empty for yes"):
         Take(Answer.YES, Action.BUILD, None, (Because("blocker", ref(2), "r", "c", Holder.AGENT),))
     with pytest.raises(ValueError, match="empty for yes"):
@@ -287,7 +293,7 @@ def test_s162_3_edges_of_gives_one_edge_per_source_row() -> None:
         (50, "G-1", "part_of"),
         (61, 60, "closes"),
     ]
-    assert all(not e.cycle and e.clears is None for e in found)
+    assert not any(e.cycle for e in found)
 
 
 def test_s162_3_comment_holds_count_only_from_a_trusted_author() -> None:
@@ -364,7 +370,7 @@ def test_s162_5_a_blocker_is_waited_by_its_waiter_alone_and_its_parent_is_an_anc
     assert expanded(graph) == [ref(3113), ref(3114)]
     assert truncated(graph) == [ref(2889)]  # an ancestor over part_of, its take not computed
     assert [e.src for e in graph.edges if e.type.blocking and e.dst == ref(3113)] == [ref(3114)]
-    assert ref(3115) not in graph.nodes and graph.nodes[ref(2889)].take is None
+    assert ref(3115) not in graph.nodes and graph.nodes[ref(2889)].ready is None
     assert (3113, 2889, "part_of") in edges(graph) and (2889, 3113, "waits_on") not in edges(graph)
 
 
@@ -413,7 +419,7 @@ def test_s162_6_the_node_at_the_cap_is_truncated_and_not_followed() -> None:
     chain = keyed(*(issue(n, waits_on=(ref(n + 1),)) for n in range(1, DEPTH + 4)))
     graph = build(chain, ref(1))
     capped = ref(1 + DEPTH)
-    assert graph.nodes[capped].truncated and graph.nodes[capped].take is None
+    assert graph.nodes[capped].truncated and graph.nodes[capped].ready is None
     assert expanded(graph) == [ref(n) for n in range(1, DEPTH + 1)]
     assert ref(DEPTH + 2) not in graph.nodes and not any(e.src == capped for e in graph.edges)
 
@@ -423,9 +429,10 @@ def test_s162_6_a_take_naming_an_unreached_item_brings_it_truncated_and_nothing_
     held = Take(
         Answer.NO, Action.BUILD, None, (Because("blocker", ref(99), "waits on #99", "#99 closing", Holder.AGENT),)
     )
-    graph = build(rows, ref(1), lambda r: held if r == ref(1) else YES)
+    graph = build(rows, ref(1), lambda r, _: held if r == ref(1) else YES)
     assert truncated(graph) == [ref(99)] and ref(100) not in graph.nodes
-    assert graph.nodes[ref(1)].needs == ("#99 closing",) and graph.nodes[ref(99)].needs == ()
+    condition = items_graph.ItemCondition("#99 closing", ref(99), Holder.AGENT)
+    assert graph.nodes[ref(1)].conditions == (condition,) and graph.nodes[ref(99)].conditions == ()
 
 
 def test_s162_6_a_waits_walk_stops_at_a_closed_blocker() -> None:
@@ -471,11 +478,11 @@ def test_s162_7_two_builds_print_the_same_bytes() -> None:
 def test_s162_8_an_unread_item_is_a_node_with_why_and_its_edges_are_kept() -> None:
     rows: dict[ItemRef, graph_build.Facts] = {**keyed(issue(1, waits_on=(ref(9),))), ref(9): Unread(ref(9), "HTTP 502")}
     unknown = Take(Answer.UNKNOWN, Action.NONE, None, (Because("unread", None, "HTTP 502", "a read", Holder.NOBODY),))
-    graph = build(rows, ref(1), lambda r: unknown if r == ref(9) else YES)
+    graph = build(rows, ref(1), lambda r, _: unknown if r == ref(9) else YES)
     found = graph.nodes[ref(9)]
     assert (found.unread, found.open, found.state, found.holder, found.labels) == ("HTTP 502", None, None, None, ())
     assert (1, 9, "waits_on") in edges(graph)
-    assert found.take == unknown  # reached by the waits walk: expanded, its take unknown
+    assert found.ready is False and not found.truncated  # reached by the waits walk: expanded, its take unknown
 
 
 FORBIDDEN = {

@@ -70,12 +70,15 @@ def test_s162_21_the_switched_lines_name_items_show_and_the_graphs_places() -> N
     assert "the `dst` of the root's blocking edges and its direct members over `part_of`" in rubric
     landing = " ".join((SKILLS / "github-pr-triage" / "references" / "landing.md").read_text("utf-8").split())
     assert "its `detail.verdict` is the stored" in landing
-    assert "(`detail.walk`, `detail.session`, `detail.until`)" in landing
+    # S-162-21 as #4046 amends it (S-162-33): a conflicting pull request's hand is the gate's listing's
+    hand = "the gate's listing (`shipmill gate <owner/name> --dry-run --walk`) and `shipmill status` name that hand"
+    assert hand in landing
 
 
-# a field spec 162 dropped from `items show`, or a field it moved into `detail`, read at the top
+# a field spec 162 dropped from `items show`, or a field it moved into `detail`, read at the top; #4046
+# (S-162-21 amended): a node's own `conditions` is section 9's, so a line may name it
 OLD_FIELD = re.compile(
-    r"start\.holds|model\.ItemAnswer|`(?:conditions|children|blocks|chain|plans|projects|start|verdict|walk|session|until)`"
+    r"start\.holds|model\.ItemAnswer|`(?:children|blocks|chain|plans|projects|start|verdict|walk|session|until)`"
 )
 DOCS = [ROOT / "docs" / name for name in ("flow.md", "foundation.md", "gate-walk.md", "domain-inventory.md")]
 
@@ -96,7 +99,8 @@ def test_s162_21_no_skill_or_doc_reads_a_field_items_show_dropped() -> None:
     assert old_fields(SKILLS / "github-issue-triage" / "SKILL.md") == []
     found = [hit for path in [*texts(), *DOCS] for hit in old_fields(path)]
     assert found == []
-    assert OLD_FIELD.search("`shipmill items show N` reads its `conditions`")
+    assert OLD_FIELD.search("`shipmill items show N` reads its `children`")
+    assert not OLD_FIELD.search("`shipmill items show N` reads a node's `conditions`")  # section 9's own
     assert OLD_FIELD.search("its `start.holds` is empty") and not OLD_FIELD.search("`detail.walk`")
     assert not OLD_FIELD.search("a note's `children K/N closed`")
 
