@@ -38,7 +38,7 @@ from shipmill.store.cache import Cache
 from shipmill.store.gate_records import gate_record
 
 from . import items, verdicts
-from .test_s158_item_cache import HEAD_A, REPO, T0, Forge, iso, issue, pull, ref
+from .test_s158_item_cache import HEAD_A, REPO, T0, Forge, Runner, github_reads, iso, issue, open_node, pull, ref
 from .test_s158_items_show import ISSUE, PULL, S149_3, Rules, run
 from .test_s158_items_show import cache as cache  # noqa: F401  (a fixture)
 from .test_s158_items_show import checkout as checkout  # noqa: F401  (a fixture)
@@ -327,6 +327,43 @@ def test_s162_31_a_closed_items_outcome_time_and_closing_pull_request() -> None:
     no_reason = issue(7, open=False, closed_at=iso(T0))
     assert item_answer.closed_shown(no_reason) == items_graph.ClosedShown(None, T0, None)
     assert item_answer.closed_shown(issue(7)) is None
+
+
+def read_closed(state: str, closer: dict[str, object] | None) -> tuple[ItemFacts, str]:
+    """#4076: issue 7 as the item cache's read of it answers (the read `items show` builds its root
+    from), its last close event's closer given, and the query that read sent"""
+    node = {**open_node(7), "state": state, "stateReason": None if state == "OPEN" else "COMPLETED"}
+    node["closedAt"] = None if state == "OPEN" else iso(T0)
+    event = {"createdAt": iso(T0), "actor": {"__typename": "User", "login": "amy"}, "closer": closer}
+    node["closeEvent"] = {"nodes": [event]}
+    runner = Runner({(REPO, 7): node})
+    facts = github_reads(runner).item(ref(7))
+    return facts, runner.queries[0][1]
+
+
+def test_s162_31_the_item_caches_read_names_the_pull_request_that_closed_an_issue() -> None:
+    """proves: S-162-31 (#4076): the read of a closed issue asks for its last close event and its
+    closer, a native field (D-198), so `by` is the pull request GitHub says closed it"""
+    facts, query = read_closed("CLOSED", {"__typename": "PullRequest", "number": 4075})
+    assert "closeEvent: timelineItems(itemTypes: [CLOSED_EVENT], last: 1)" in query
+    assert facts.close == CloseEvent(T0, "amy", pull=4075)
+    shown = item_answer.closed_shown(facts)
+    assert shown == items_graph.ClosedShown(items_graph.Outcome.COMPLETED, T0, ref(4075))
+    by_commit, _ = read_closed("CLOSED", {"__typename": "Commit", "abbreviatedOid": "abc1234"})
+    assert by_commit.close == CloseEvent(T0, "amy", commit="abc1234")
+    assert item_answer.closed_shown(by_commit) == items_graph.ClosedShown(items_graph.Outcome.COMPLETED, T0, None)
+    reopened, _ = read_closed("OPEN", {"__typename": "PullRequest", "number": 4075})
+    assert reopened.close is None and item_answer.closed_shown(reopened) is None
+
+
+def test_s162_31_an_issue_a_project_closed_reads_with_no_closing_pull_request() -> None:
+    """proves: S-162-31 (#4077 review): GitHub's Closer union holds ProjectV2 too (a project's
+    workflow closes an issue), so the item cache's read of such an issue still reads, its close
+    naming neither a pull request nor a commit, and `by` is null; before the close event was asked
+    such an issue read, and asking it doesn't make the item unreadable"""
+    facts, _ = read_closed("CLOSED", {"__typename": "ProjectV2"})
+    assert facts.close == CloseEvent(T0, "amy")
+    assert item_answer.closed_shown(facts) == items_graph.ClosedShown(items_graph.Outcome.COMPLETED, T0, None)
 
 
 def triaged(text: str, minute: int = 0) -> item.Remark:
