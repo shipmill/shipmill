@@ -223,7 +223,9 @@ def test_s163_1_an_unknown_view_exits_2(checkout: Path, forge: Forge, capsys: py
         refusal = json.loads(capsys.readouterr().out)["refusals"][0]
         assert refusal["code"] == "BAD_ARGUMENTS" and "--view" in refusal["message"]
         if name == "take":  # S-163-4: `take` is gone, and the refusal names the five views
-            assert all(v in refusal["message"] for v in ("'item'", "'tree'", "'waits'", "'waited-by'", "'members'"))
+            # argparse quotes the choices on some Pythons (3.14.7, 3.15) and not on others (3.14.4)
+            offered = refusal["message"].rpartition("(choose from ")[2].rstrip(")").split(", ")
+            assert {v.strip("'") for v in offered} == {"item", "tree", "waits", "waited-by", "members"}
 
 
 # proves: S-163-4
