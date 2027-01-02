@@ -96,6 +96,7 @@ from shipmill.domain.grammar import RepoName
 from shipmill.domain.items import item_rules, item_text
 from shipmill.domain.items.answers import Maintainers, answerers
 from shipmill.domain.items.chain import ChainScope
+from shipmill.domain.items.item import ItemFacts
 from shipmill.domain.items.label import HOLD as HOLD_LABEL
 from shipmill.domain.items.triage_patch import PATCH_KEYS
 from shipmill.domain.items.triage_shown import TriageRow
@@ -105,7 +106,7 @@ from shipmill.domain.reference import ItemRef
 from shipmill.domain.release.release_marks import incident as incident_pair
 from shipmill.domain.release.release_marks import proposal as proposal_pair
 from shipmill.domain.release.version import Version
-from shipmill.forge import gh_call, permission, watch_reads
+from shipmill.forge import gh_call, item_facts, permission, watch_reads
 from shipmill.forge.gate_files import added_specs
 from shipmill.forge.gate_gh import EXECUTE, Execute
 from shipmill.forge.gate_pulls import author_of, docs_only, fetch, listed_messages, pull_commits, reviews_of
@@ -411,6 +412,7 @@ def hold_of(held: bool) -> Hold:
 fetch_runs = functools.partial(watch_reads.fetch_runs, output)
 fetch_tag_runs = functools.partial(watch_reads.fetch_tag_runs, output)
 fetch_issues = functools.partial(watch_reads.fetch_issues, output)
+fetch_incidents = functools.partial(watch_reads.fetch_incidents, output)
 work_branches = functools.partial(watch_reads.work_branches, output)
 version_tags = functools.partial(watch_reads.version_tags, output)
 fetch_landing = functools.partial(watch_reads.fetch_landing, output)
@@ -431,9 +433,32 @@ def known_runs(known: Known | None, workflow: str, repo: str) -> list[Run]:
     return sorted(found, key=lambda r: r.created, reverse=True)[:10] if found else fetch_runs(repo, workflow)
 
 
-def incident_rows(issues: list[Issue], label: str, now: dt.datetime, repo: str) -> list[WatchRow]:
-    """watch_tiers.incident_rows, an incident's pair read as shipmill operate reads it"""
-    return watch_tiers.incident_rows(issues, label, now, repo, lambda body: incident_pair(body) is not None)
+def incident_rows(
+    issues: list[Issue], label: str, now: dt.datetime, repo: str, read: watch_tiers.Reading
+) -> list[WatchRow]:
+    """watch_tiers.incident_rows, an incident's pair read as shipmill operate reads it, and who holds it as read
+    says (incident_reading)"""
+    return watch_tiers.incident_rows(issues, label, now, repo, lambda body: incident_pair(body) is not None, read)
+
+
+def incident_reading(w: Watch, label: str) -> watch_tiers.Reading:
+    """The triage read's gate over an incident, as the rules this run's flags and config set read it (#4033): the
+    --bot-login, --trusted-only, whether the config names an App whose login isn't known here, and the --role
+    flags, whose answer counts; the same Setup `state triage`, `items show` and `status` take (#3505)"""
+    setup = TriageSettings.of(w.settings).setup(
+        w.repo, w.asked.bot_login, w.asked.roles, trusted_only=w.asked.trusted_only, standing=False
+    )
+    return watch_tiers.gate_reading(lambda issue: incident_facts(issue, w.repo, w.asked.bot_login), setup, label)
+
+
+def incident_facts(issue: Issue, repo: str, bot_login: str | None) -> ItemFacts:
+    """An incident's facts from the node its read gave (item_facts.issue_facts): who wrote it, its labels, body and
+    thread. Its timeline, which no rule of who holds it reads, isn't asked, so it reads as none. A read that gave no
+    node is refused, never read as a trusted author's"""
+    if issue.node is None:
+        raise WatchRefused(f"{repo}#{issue.number}: its read gave no author, body or comments to read who holds it")
+    owner, _, name = repo.partition("/")
+    return item_facts.issue_facts({"timelineItems": {"nodes": []}, **issue.node}, (owner, name), bot_login)
 
 
 def on_pypi(path: str) -> bool:
@@ -722,7 +747,7 @@ def operations_rows(w: Watch, settings: Settings, held: bool) -> list[WatchRow]:
         row = watch_operate.unpromoted_row(env, source, on, tried, idle, held, command, w.now, fix)
         rows += [] if row is None else [row]
     label = w.incident_label
-    return rows + incident_rows(fetch_issues(w.repo, "--label", label), label, w.now, w.repo)
+    return rows + incident_rows(fetch_incidents(w.repo, label), label, w.now, w.repo, incident_reading(w, label))
 
 
 # -- shipmill's own questions: an upgrade, the direction ---------------------------------------------
@@ -1648,8 +1673,8 @@ def production_rows(w: Watch) -> list[WatchRow]:
     caller = watch_checkout.operate_caller(w.root)
     rows = watch_tiers.operate_rows(known_runs(w.known, caller[0], w.repo), caller[0], w.repo) if caller else []
     label = w.incident_label
-    incidents = w.known.incidents if w.known is not None else fetch_issues(w.repo, "--label", label)
-    return rows + incident_rows(incidents, label, w.now, w.repo)
+    incidents = w.known.incidents if w.known is not None else fetch_incidents(w.repo, label)
+    return rows + incident_rows(incidents, label, w.now, w.repo, incident_reading(w, label))
 
 
 def lane_rows(w: Watch, read: ReadBase = read_base) -> list[WatchRow]:

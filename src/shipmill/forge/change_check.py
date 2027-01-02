@@ -35,7 +35,15 @@ from shipmill.domain.reference import ItemRef
 from shipmill.forge import item_list
 from shipmill.forge.graphql_pages import advance
 from shipmill.forge.held_merges import last_held_merge
-from shipmill.forge.item_facts import PULL_DEPENDS, WINDOW_INFO, complete_thread, pull_depends
+from shipmill.forge.item_facts import AUTHOR as AUTHOR_FIELDS
+from shipmill.forge.item_facts import (
+    COMMENT,
+    PULL_DEPENDS,
+    THREAD_WINDOW,
+    WINDOW_INFO,
+    complete_thread,
+    pull_depends,
+)
 from shipmill.forge.item_list import GraphQL
 
 RestRead = Callable[[str], Any]  # a gh api path -> its JSON
@@ -55,6 +63,11 @@ UNLABELLED = (
     "{ nodes { ... on UnlabeledEvent { createdAt label { name } } } }"
 )
 ASSIGNEES = "assignees(first: 10) { nodes { login } }"  # GitHub allows 10 per item
+# #4033: what the triage rules read who holds an incident from (issue_origin.origin and the question rule): its
+# author's type and association, its body and its newest comments, with where older ones start (complete_thread)
+INCIDENT_FACTS = (
+    f"{AUTHOR_FIELDS} body lastEditedAt comments(last: {THREAD_WINDOW}) {{ {WINDOW_INFO} nodes {{ {COMMENT} }} }}"
+)
 CONNECTIONS = {
     "updated": (
         "issues(states: OPEN, first: {page}{after}, filterBy: {{since: $since}})",
@@ -69,7 +82,7 @@ CONNECTIONS = {
     ),
     "incidents": (
         "issues(states: OPEN, labels: [$label], first: {page}{after})",
-        f"number title createdAt author {{ login }} {LABELS}"
+        f"number title createdAt {INCIDENT_FACTS} {LABELS}"
         " closedByPullRequestsReferences(first: 20) { nodes { number } }",
     ),
     # S-092-19: the issues closed, or touched while closed, since the cursor, so a blocker's close
@@ -127,7 +140,8 @@ def check(
     incidents, and one read of each watched workflow's newest runs. Without a cursor, every item is new
     and none is read as updated: the tick walks anyway. Each open pull request's dependencies are read
     from its body and comments as the --bot-login reads them, with trusted_only a trusted
-    author's waits-on pair alone (pull_depends, S-160-23)"""
+    author's waits-on pair alone (pull_depends, S-160-23). Each open incident comes with its author, body and
+    whole thread, fields of the same query, so the tier reads who holds it from them (#4033)"""
     owner, _, name = repo.partition("/")
     stamp = (now if since is None else since).astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     variables = {"owner": owner, "name": name, "since": stamp, "label": label}
@@ -142,8 +156,10 @@ def check(
         for n in pending:
             nodes[n] += nodes_of(page, n)
         more = {n: page[n]["pageInfo"] for n in pending}
-    for pull in nodes["pulls"]:  # #2960: a long thread's older comments, its readings comment among them
-        complete_thread(pull, (owner, name), graphql)
+    # #2960: a long thread's older comments, its readings comment among them; #4033: an incident's too, where its
+    # question or its answer may sit
+    for item in (*nodes["pulls"], *nodes["incidents"]):
+        complete_thread(item, (owner, name), graphql)
     runs = watched_runs(repo, workflows, rest)
     return changes_of(data, nodes, runs, since, (owner, name), bot_login, trusted_only)
 
@@ -370,6 +386,7 @@ def changes_of(
                 "author": (i["author"] or {}).get("login", "ghost"),
                 "labels": sorted(label_names(i).names),
                 "closing_prs": [c["number"] for c in i["closedByPullRequestsReferences"]["nodes"]],
+                "node": i,  # #4033: who wrote it, its body and its thread, which the triage rules read
             }
             for i in incidents
         ],

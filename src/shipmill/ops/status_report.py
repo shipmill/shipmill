@@ -297,6 +297,7 @@ class Facts:
     outsiders: Mapping[int, bool] = field(default_factory=dict)  # #4016: whether an outsider opened each, as it says
     planned: frozenset[int] = frozenset()  # the open items labelled planned: opportunities already accepted
     labelled_asked: frozenset[int] = frozenset()  # #4032: the open items labelled needs-decision, as the list has them
+    incidents: frozenset[int] = frozenset()  # #4033: the open items with the incident label, as the list has them
     unplaced: Mapping[int, Kind] = field(default_factory=dict)  # #3235: the open items no kept read has placed
     here: bool = False  # #3943: whether a gate of the repo keeps its records on this host
     flight: InFlight | None = None  # #3943: the newest in-flight record the gate kept, with the last landed
@@ -408,6 +409,10 @@ class Unplaced:
 
 NEXT_STABLE = "the next stable release"
 REVIEW_OUTSIDER = "review what an outsider opened"
+# #4033: no session takes an outsider's issue up though it carries the incident label, so a real incident isn't lost
+REVIEW_INCIDENT = (
+    "read what an outsider opened with the incident label: no session takes it up, and it may be a real incident"
+)
 MERGE_READ = "merge it once you have read it"
 MERGE_INTO = "merge it into {base} once you have read it"  # #4035: a base that is not the default branch
 
@@ -480,7 +485,7 @@ class Placing:
         """An open issue, by the first that holds: an outsider's, its question, a row that names it, its pull request"""
         number = issue.number
         if issue.state == "UNTRUSTED":  # #4027: who wrote it comes first, so no row's command is given for it
-            return Yours(StepAction.DO, REVIEW_OUTSIDER)
+            return Yours(StepAction.DO, REVIEW_INCIDENT if number in self.facts.incidents else REVIEW_OUTSIDER)
         if issue.state == issue_origin.AUTHOR_UNKNOWN:
             return self.unknown(number)
         if issue.state == "NEEDS_DECISION":

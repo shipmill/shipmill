@@ -10,9 +10,10 @@ import pytest
 
 from shipmill.domain.errors import ShipmillError
 from shipmill.domain.reference import ItemRef
+from shipmill.forge.change_check import INCIDENT_FACTS
 from shipmill.reconcile.state_read import StateRead, WatchState
 
-from .change_check_cases import BOT, NOW, RECORD, REPO, Case, Gh, answer, cases, held, pull, ran
+from .change_check_cases import AMY, BOT, NOW, RECORD, REPO, Case, Gh, answer, cases, held, incident, pull, ran
 from .tick_parts import watch_state
 
 RECORDED: dict[str, Any] = {found["case"]: found for found in json.loads(RECORD.read_text(encoding="utf-8"))}
@@ -31,11 +32,18 @@ def as_asked_now(found: dict[str, Any]) -> dict[str, Any]:
     )
     # #4035: each open pull request's base, whether it is stacked on another, which the change doesn't depend on
     text = text.replace("headRefOid headRefName labels(", "headRefOid headRefName baseRefName labels(")
+    # #4033: each open incident's author's type and association, body and comments, which the change doesn't depend on
+    text = text.replace(
+        "number title createdAt author { login } labels(", f"number title createdAt {INCIDENT_FACTS} labels("
+    )
     wanted: dict[str, Any] = json.loads(text)
     gave = wanted.get("gave")
     known = gave.get("known") if isinstance(gave, dict) else None
     for pr in known["prs"] if isinstance(known, dict) else ():  # #4035: --known holds each one's head branch too
         pr["headRefName"] = f"fix/{pr['number']}"  # as change_check_cases' answers name it
+    for found in known["incidents"] if isinstance(known, dict) else ():  # #4033: and each incident's node as read
+        by = None if found["author"] == "ghost" else AMY
+        found["node"] = incident(found["number"], by, found["closing_prs"])
     flight = gave.get("flight") if isinstance(gave, dict) else None
     if flight is not None and flight["landed"] is not None:
         flight["landed"]["title"] = None

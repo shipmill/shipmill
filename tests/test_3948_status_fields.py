@@ -67,7 +67,7 @@ def test_s009_34_a_rows_step_names_the_repos_own_item_it_is_about(row: WatchRow,
 # proves: S-009-37
 def test_s009_34_an_incident_and_the_pull_requests_that_would_close_it_are_each_placed_once() -> None:
     opened = Incident(21, "down", "", NOW, "amy", ("incident",), (30, 31))
-    (row,) = incident_rows([opened], "incident", NOW, REPO, lambda _: True)
+    (row,) = incident_rows([opened], "incident", NOW, REPO, lambda _: True, lambda _: None)  # #4033: amy's, trusted
     to_land = made("PRS_OPEN", REPO, "#30 #31", "land them", named=(30, 31))
     found = report(facts(row, to_land, pulls=[Pull(n, False, MergeState.CLEAN, "main") for n in (30, 31)]))
     assert where(found) == {21: "next triage", 30: "next land", 31: "next land"}

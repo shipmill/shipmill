@@ -371,6 +371,10 @@ def test_a_hold_names_who_opened_it_and_when(ws: ModuleType) -> None:
     assert "HOLD" not in ws.ACTION  # a person stopped the factory on purpose
 
 
+def trusted_read(issue: object) -> None:
+    """The triage read's gate over an incident a trusted person opened: no state before any other rule (#4033)"""
+
+
 def test_an_incident_reports_its_age_and_linking_prs(ws: ModuleType) -> None:
     opened = releases.incident("production", tag="v1.2.0", text="**production** failed.")
     issues = [
@@ -378,10 +382,10 @@ def test_an_incident_reports_its_age_and_linking_prs(ws: ModuleType) -> None:
         issue(ws, 4, ("sev1",), opened, created=NOW - dt.timedelta(minutes=30)),
         issue(ws, 5, ("bug",)),
     ]
-    assert [r.detail for r in ws.incident_rows(issues, "incident", NOW, "o/r")] == [
+    assert [r.detail for r in ws.incident_rows(issues, "incident", NOW, "o/r", trusted_read)] == [
         "issue 3; open 2 d, PR #12 links it"
     ]
-    rows = ws.incident_rows(issues, "sev1", NOW, "o/r")
+    rows = ws.incident_rows(issues, "sev1", NOW, "o/r", trusted_read)
     assert [(r.state, r.subject, r.detail) for r in rows] == [
         ("INCIDENT_OPEN", "#4", "issue 4; open 30 min, no PR links it")
     ]
@@ -396,7 +400,7 @@ def test_s160_d3_an_open_incident_with_no_incident_pair_is_noted_so(ws: ModuleTy
         issue(ws, 4, ("incident",), "Production is down, by hand."),
         issue(ws, 5, ("incident",), releases.incident("production", tag="v1.2.0")),
     ]
-    rows = ws.incident_rows(issues, "incident", NOW, "o/r")
+    rows = ws.incident_rows(issues, "incident", NOW, "o/r", trusted_read)
     assert [r.detail.endswith(f"; {ws.UNREAD_INCIDENT}") for r in rows] == [True, True, False]
     assert "doesn't read it" in ws.UNREAD_INCIDENT
 
@@ -1848,7 +1852,7 @@ def fixed_rows(ws: ModuleType, home: Path) -> dict[str, list[Any]]:
         ws.unhealthy_row("staging", sick, NOW),
         *ws.proposal_rows([proposal], "operate.yml", True, REPO),
         ws.unpromoted_row(prod, baked_source(ws, 90), None, [], IDLE, False, command, NOW, start),
-        *ws.incident_rows(incidents, "incident", NOW, REPO),
+        *ws.incident_rows(incidents, "incident", NOW, REPO, trusted_read),
         *ws.postmortem_rows([closed], "incident", [], REPO, NOW),
         *ws.settings_rows(REPO, False),
         *[r for r in outdated if r.state in ("SHIPMILL_OUTDATED", "PLUGIN_SHADOWING")],

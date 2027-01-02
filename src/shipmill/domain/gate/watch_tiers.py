@@ -15,6 +15,9 @@ from shipmill.domain.gate.red_base import BaseState
 from shipmill.domain.gate.watch_facts import Issue, Job, Run, Tag, WatchRefused, parse_time
 from shipmill.domain.gate.watch_row import BASE_RED, BOT_FAILED, WatchRow, made
 from shipmill.domain.grammar import RUN_ID
+from shipmill.domain.items.holder import Holder
+from shipmill.domain.items.item import ItemFacts
+from shipmill.domain.items.item_rules import STATE_ROWS, Setup, gate_rule
 from shipmill.domain.items.label import HOLD
 from shipmill.domain.release.lane import Lane
 from shipmill.domain.release.version import PATTERN, TAG_PREFIX, Version
@@ -360,16 +363,39 @@ def operate_rows(runs: list[Run], caller: str, repo: str) -> list[WatchRow]:
     return []
 
 
+type Reading = Callable[[Issue], tuple[str, str] | None]
+"""The state and note the triage read's gate gives an issue before any other rule, None where it gives none: who
+wrote it (issue_origin.origin) and an open question on it (item_rules.gate_rule)"""
+
+
+def gate_reading(facts: Callable[[Issue], ItemFacts], setup: Setup, label: str) -> Reading:
+    """The triage read's gate over an issue's facts, as the rules setup sets them and with label, the incident label
+    the watch reads, so the watch, `state triage`, `items show` and `status` read one issue alike (#4033)"""
+
+    def read(issue: Issue) -> tuple[str, str] | None:
+        found = facts(issue)
+        answerers = setup.answerers()
+        return gate_rule(found, setup.bot_login, setup.trusted_only, setup.home, answerers, label, setup.app_unread)
+
+    return read
+
+
 def incident_rows(
-    issues: list[Issue], label: str, now: dt.datetime, repo: str, paired: Callable[[str], bool]
+    issues: list[Issue], label: str, now: dt.datetime, repo: str, paired: Callable[[str], bool], read: Reading
 ) -> list[WatchRow]:
-    """INCIDENT_OPEN per open issue with the label. One whose body opens with no `incident` pair
-    (paired: whether one does) is noted so (spec 160 D3): shipmill operate doesn't read it, so an
-    incident it opened before spec 160 neither stops a second incident nor a second rollback; close
+    """INCIDENT_OPEN per open issue with the label that a session may take up: one the triage read's gate (read)
+    gives no state, or a state whose holder is an agent, as it does shipmill's incident and a trusted person's. One
+    it gives to the maintainer (an outsider's, or one with an open question) or to nobody (an author that isn't
+    known) has no row: triage, `items show` and `status` say who holds it (D-16, D-267, #4033). One whose body
+    opens with no `incident` pair (paired: whether one does) is noted so (spec 160 D3): shipmill operate doesn't
+    read it, so an incident it opened before spec 160 neither stops a second incident nor a second rollback; close
     it once resolved"""
     rows = []
     for issue in issues:
         if label not in issue.labels:
+            continue
+        gated = read(issue)
+        if gated is not None and Holder(STATE_ROWS[gated[0]].holder) is not Holder.AGENT:
             continue
         prs = " ".join(f"#{n}" for n in issue.closing_prs)
         linked = f"PR {prs} links it" if prs else "no PR links it"
