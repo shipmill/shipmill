@@ -658,7 +658,8 @@ def test_a_proposal_an_app_opened_has_no_known_author_there_either(
 def test_nothing_said_on_an_issue_of_an_unknown_author_gives_it_a_holder(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    made = replace(BUG, labels=("bug", "needs-decision", "planned"))
+    """A question label is still the maintainer's there (#4032): tests/test_4032_author_unknown.py"""
+    made = replace(BUG, labels=("bug", "planned"))
     asked = nodes.said(nodes.QUESTION, BOT, "NONE", 1)
     unknown(tmp_path, node(made, APP, "NONE", asked, nodes.said("--x, please", minute=2)), capsys)
 
