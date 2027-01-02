@@ -18,7 +18,8 @@ from shipmill.domain.reference import ItemRef
 from shipmill.ops.item_answer import DEPTH, linked, reached
 
 type KnownOf = Callable[[Sequence[ItemRef]], Mapping[ItemRef, Known]]
-"""The facts the item cache keeps of each of the refs, with when they were read; a ref it keeps none of is left out"""
+"""The facts the item cache keeps of each of the refs, with when they were read and written; a ref it keeps none of is
+left out"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,8 +27,8 @@ class CachedReading:
     """One open item of the repo as `items show` reads it from the cached facts: its state (an issue's triage state, a
     pull request's waiting row, None for a pull request in no row), that state's note, its holder placed through its
     chain, the holder its own reading gives (`held_by`, as the triage read's row holds it), when the facts it is read
-    from were read from GitHub, whether it is a draft and the App's own, what it waits on, its blocked-by relations
-    and its assignees"""
+    from last changed (`Known.changed_at`: read from GitHub, or moved by shipmill's own write since), whether it is a
+    draft and the App's own, what it waits on, its blocked-by relations and its assignees"""
 
     number: int
     kind: Kind
@@ -35,7 +36,7 @@ class CachedReading:
     note: str
     holder: Holder
     held_by: Holder
-    read_at: dt.datetime
+    changed_at: dt.datetime
     draft: bool = False
     by_app: bool = False
     waits: tuple[ItemRef, ...] = ()
@@ -92,7 +93,7 @@ def readings(
             item.note or "",
             placed[ref.number].holder,
             reading.own,
-            known[ref].read_at,
+            known[ref].changed_at,
             draft=pull is not None and pull.draft,
             by_app=app,
             waits=tuple(r for r in item.facts.waits_on if r != ref),

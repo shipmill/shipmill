@@ -417,10 +417,10 @@ def items_of(
     return items_now(rows, issues, {p.number: p.maintainer for p in pulls}, lambda: [str(m) for m in maintainers()])
 
 
-def after(read_at: dt.datetime, placed_at: dt.datetime | None) -> bool:
-    """#4040: whether facts read at read_at are newer than the read that placed an item, at placed_at, None for
-    none"""
-    return placed_at is None or read_at > placed_at
+def after(changed_at: dt.datetime, placed_at: dt.datetime | None) -> bool:
+    """#4040: whether facts that last changed at changed_at, read or written through by shipmill since, are newer
+    than the read that placed an item, at placed_at, None for none"""
+    return placed_at is None or changed_at > placed_at
 
 
 def cached_issue(reading: CachedReading, before: TriageRow | None, title: str) -> TriageRow:
@@ -464,7 +464,7 @@ def cached_issues(
             or of_closed(issue)
             or reading.state == issue.state
             or reading.state not in STATE_ROWS
-            or not after(reading.read_at, placed_at(issue.number))
+            or not after(reading.changed_at, placed_at(issue.number))
         ):
             found.append(issue)
             continue
@@ -544,7 +544,7 @@ def set_apart(
         if reading is None or reading.kind is not Kind.PULL:
             continue
         row = pull_row_of(rows, number)
-        if row is not None and not after(reading.read_at, placed_at(number)):
+        if row is not None and not after(reading.changed_at, placed_at(number)):
             continue
         place = reviewed_place(pull_place(reading), row)
         if place.row != row:

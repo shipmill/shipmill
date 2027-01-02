@@ -17,13 +17,22 @@ from shipmill.domain.reference import ItemRef
 @dataclass(frozen=True, slots=True)
 class Known:
     """S-158-5: what the read path answers for one item: its facts and when they were read from
-    GitHub, in UTC"""
+    GitHub, in UTC; and, #4040, when shipmill's own write last changed them since (`apply`, which
+    keeps `read_at`), None for facts as GitHub gave them"""
 
     facts: ItemFacts
     read_at: dt.datetime
+    written_at: dt.datetime | None = None
 
     def __post_init__(self) -> None:
         moment(self.read_at, f"{self.facts.ref}'s read_at")
+        if self.written_at is not None:
+            moment(self.written_at, f"{self.facts.ref}'s written_at")
+
+    @property
+    def changed_at(self) -> dt.datetime:
+        """#4040: when the facts last changed, by a read or by shipmill's own write, whichever came later"""
+        return self.read_at if self.written_at is None else max(self.read_at, self.written_at)
 
 
 @dataclass(frozen=True, slots=True)

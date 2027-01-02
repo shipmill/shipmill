@@ -30,7 +30,7 @@ from shipmill.forge import item_facts
 from shipmill.forge.issue_gh import GhCli, WriteThrough
 from shipmill.host.origin_head import state_folder
 from shipmill.store.cache import Cache, Reads
-from shipmill.store.codec import EXTRACTION
+from shipmill.store.codec import EXTRACTION, encode
 from shipmill.store.follow import follow
 
 from . import items, questions, threads
@@ -40,6 +40,7 @@ from . import writes as wt
 from .test_app import REPO as APP_REPO
 from .test_progress_wait import as_app as as_app  # noqa: F401  (the fixture)
 from .test_progress_wait import host as host  # noqa: F401  (the fixture)
+from .test_s158_item_cache import decoded
 from .test_s166_store import LOCAL
 from .test_triage_state import forward, open_issue
 
@@ -229,6 +230,40 @@ def test_s158_32_a_written_row_equals_the_full_read_after_the_write(tmp_path: Pa
         [answers.ask_hashes("Asked for: scope: src/a.py")] if kind == "asked" else []
     )
     assert got.updated_at == facts.updated_at  # left as the row had it, as read_at is
+
+
+def known_row(folder: Path, ref: ItemRef) -> Known | None:
+    cache = opened(folder, NoReads())
+    try:
+        return cache.known(ref)
+    finally:
+        cache.close()
+
+
+def test_4040_a_write_through_marks_when_it_changed_the_row_and_keeps_read_at(tmp_path: Path) -> None:
+    node = base()
+    stored(tmp_path, facts_of(node))
+    read = known_row(tmp_path, SEVEN)
+    assert read is not None and (read.read_at, read.written_at, read.changed_at) == (READ_AT, None, READ_AT)
+    assert applied(tmp_path, [commented(node)]) == {SEVEN}
+    written = known_row(tmp_path, SEVEN)
+    assert written is not None and (written.read_at, written.written_at, written.changed_at) == (READ_AT, LATER, LATER)
+    cache = opened(tmp_path, NoReads({SEVEN: facts_of(node)}))
+    try:  # a read after it is as read again
+        (again,) = cache.read([SEVEN], max_age=dt.timedelta(0)).values()
+    finally:
+        cache.close()
+    assert isinstance(again, Known) and again.written_at is None
+    fresh = known_row(tmp_path, SEVEN)
+    assert fresh is not None and fresh.written_at is None and fresh.changed_at == fresh.read_at == LATER
+
+
+def test_4040_a_row_with_no_written_at_is_as_read(tmp_path: Path) -> None:
+    """A row an older shipmill wrote, whose record has no written_at, changed when it was read"""
+    encoded = encode(facts_of(base()), READ_AT, LATER)
+    assert decoded(encoded).changed_at == LATER
+    found = decoded(encoded, {k: v for k, v in encoded.row.items() if k != "written_at"})
+    assert (found.read_at, found.written_at, found.changed_at) == (READ_AT, None, READ_AT)
 
 
 # proves: S-158-32
