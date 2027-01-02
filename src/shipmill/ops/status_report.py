@@ -485,8 +485,8 @@ class Placing:
         if issue.state == "NEEDS_DECISION":
             return self.answer(number)
         found = self.rowed(number)
-        if found is not None:
-            return found
+        if found is not None and not (isinstance(found, Agents) and issue.holder is Holder.MAINTAINER):
+            return found  # #4032: a row that hands to a session gives no work of an issue the maintainer holds
         linked = [ref for ref in waits_on(self.repo, issue) if ref.number in self.pulls and self.own(ref)]
         if linked and issue.state in ("IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD"):
             return Folded(tuple(ref.number for ref in linked))
@@ -1228,24 +1228,27 @@ def hand_item(facts: Facts, key: str) -> ItemRef | None:
 def hand_notice(facts: Facts, state: str, rows: Sequence[Row], work: Mapping[ItemRef, Work]) -> Problem:
     """#4028: the notice of the rows of one state of HAND_ROWS. Each says when the gate takes its item again as `next`
     does, or whom the item waits on by its own row, and nothing of that where neither knows: the hand alone can name a
-    time for an item that waits on something else now"""
-    said, times, timed, sep = [], [], True, ", "
+    time for an item that waits on something else now. A hand of no item, such as a release run's, is in no `next`:
+    its own answer says (#4032), and each is named by its number where it has one"""
+    said, names, times, timed, sep = [], [], [], True, ", "
     for row in rows:
         ref, again = hand_item(facts, row.subject), facts.gate.again.get(row.subject)
         mine = None if ref is None else work.get(ref)
         when = None if mine is None else mine.retry_when
-        if when is None and again is not None and again.on in (AgainOn.MAINTAINER, AgainOn.PERSON):
+        if when is None and again is not None and (ref is None or again.on in (AgainOn.MAINTAINER, AgainOn.PERSON)):
             when = again.said
         at = mine.retry_at if mine is not None and mine.retry_on is AgainOn.TIME else None
+        at = again.at if ref is None and again is not None else at
         times += [] if at is None else [at]
         timed = timed and at is not None and again is not None and again.at == at
         sep = sep if when is None else "; "
-        named_ = subject_of(row) if ref is None else f"#{ref.number}"
-        said.append(named_ + ("" if when is None else f", and the gate takes it again {when}"))
+        names.append(subject_of(row) if ref is None else f"#{ref.number}")
+        said.append(names[-1] + ("" if when is None else f", and the gate takes it again {when}"))
     found = (hand_item(facts, r.subject) for r in rows)
     refs = tuple(dict.fromkeys(ref for ref in found if ref is not None))
     words = row_words(state) if timed or state != "GATE_RETRY" else "a session ended with an error on an item"
-    what = row_said(rows[0]) if timed and len(rows) == 1 and state == "GATE_RETRY" else f"{words}: {some(said, sep)}"
+    alone = timed and len(rows) == 1 and state == "GATE_RETRY"
+    what = row_said(replace(rows[0], subject=names[0])) if alone else f"{words}: {some(said, sep)}"
     return Problem(KINDS[state], what, refs=refs, retry_at=min(times, default=None))
 
 
