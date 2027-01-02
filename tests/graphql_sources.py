@@ -199,12 +199,29 @@ def _pull_list(args: Sequence[object]) -> str:
     return '[{"number": 1}]'
 
 
+def _incident_list(args: Sequence[object]) -> str:
+    """gh issue list's answer of one open incident, for fetch_incidents to read its node of"""
+    issue = {
+        "number": 1,
+        "title": "t",
+        "body": "",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "closedAt": None,
+        "stateReason": None,
+        "author": {"login": "a"},
+        "labels": [{"name": "incident"}],
+        "closedByPullRequestsReferences": [],
+    }
+    return json.dumps([issue])
+
+
 def _watch_graphql() -> list[str]:
     """watch_reads.graphql as each of its callers sends it"""
     return [
         sent(lambda rec: watch_reads.comments_chunk(rec, "o/r", [1, 2], None)),
         sent(lambda rec: watch_reads.listed_prs(rec, "o/r", None, False), _pull_list),
         sent(lambda rec: watch_reads.upgrade_untrusted(rec, "o/r", [1, 2], None)),
+        sent(lambda rec: watch_reads.fetch_incidents(rec, "o/r", "incident"), _incident_list),
     ]
 
 
@@ -557,6 +574,7 @@ REGISTRY: dict[str, Entry] = {
                 lambda: [sent(lambda rec: watch_reads.held_on_states(rec, set(REFS)))]
             ),
             "watch_reads:upgrade_untrusted": sends("watch_reads:graphql"),
+            "watch_reads:fetch_incidents": sends("watch_reads:graphql"),
             "worktree_pulls:WorktreePulls.ended": Builds(
                 lambda: [
                     sent(lambda rec: worktree_pulls.WorktreePulls(Path("."), rec).ended(["a", "b"], [1])),
