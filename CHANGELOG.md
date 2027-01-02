@@ -7,6 +7,18 @@ bot.
 
 ## [Unreleased]
 
+## [0.476.0] - 2027-01-02
+
+### Fixed
+
+- `shipmill status`'s notice of the items the gate waits to take again keeps the retry time of a hand with no number, such as a failed release run's, beside a pull request's, names a landing pull request that wasn't the last launch by its number rather than its fingerprint, and an incident the maintainer holds waits on you rather than standing in `next` as the gate's work (#4032)
+- `shipmill status`'s `last_landed` no longer lags for hours on a busy gate: it comes from whichever record is newer, the last change check's `precheck.json` flight (its `checked` as `recorded_at`) or the tick's in-flight record, which only a `QUIET` tick writes. It adds no GitHub read and no new record (#4032)
+- The gate's log, a `QUIET` line's `handed:` and the `GATE_IDLE` row now take the time an item is taken again from `taken_again`, as `status`'s `next` does. An `UNCHANGED` line no longer says a flat `retried after <time>` for a hand whose session ended ok: it says `retried after <time> if it changed since, else at a time not known here`, since the walk marks such a hand idle at that time instead of handing it out. A `SESSION_DEAD` line says when the item is taken again in the same words. An idle hand whose time to be handed again has passed reads `on the next walk` in its `GATE_IDLE` row and leaves the `QUIET` line, where before it kept naming the past time (#4032)
+
+### Changed
+
+- Spec 009 (`shipmill status`) amends S-009-28 and adds S-009-66 to S-009-69: an open item's state and holder come from the item cache by the same derivation as `shipmill items show`, so what a session did shows before the gate's next walk; a hand given for an item's earlier state gives no retry for its present one; and `unplaced` becomes an object with `total` and `refs`, named in the text, which changes the JSON (#4040)
+
 ## [0.475.0] - 2027-01-02
 
 ### Changed
@@ -6939,7 +6951,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.475.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.476.0...HEAD
+[0.476.0]: https://github.com/shipmill/shipmill/compare/v0.475.0...v0.476.0
 [0.475.0]: https://github.com/shipmill/shipmill/compare/v0.474.1...v0.475.0
 [0.474.1]: https://github.com/shipmill/shipmill/compare/v0.474.0...v0.474.1
 [0.474.0]: https://github.com/shipmill/shipmill/compare/v0.473.0...v0.474.0

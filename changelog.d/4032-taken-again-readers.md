@@ -1,3 +1,0 @@
-### Fixed
-
-- The gate's log, a `QUIET` line's `handed:` and the `GATE_IDLE` row now take the time an item is taken again from `taken_again`, as `status`'s `next` does. An `UNCHANGED` line no longer says a flat `retried after <time>` for a hand whose session ended ok: it says `retried after <time> if it changed since, else at a time not known here`, since the walk marks such a hand idle at that time instead of handing it out. A `SESSION_DEAD` line says when the item is taken again in the same words. An idle hand whose time to be handed again has passed reads `on the next walk` in its `GATE_IDLE` row and leaves the `QUIET` line, where before it kept naming the past time (#4032)
