@@ -292,8 +292,9 @@ def answer(found: Status, _: tuple[str, ...]) -> list[str]:
         *releases(found.releases),
         *machinery(repo, found.machinery, waits),
     ]
-    if found.unplaced:
-        lines.append(f"  not placed yet: {found.unplaced}")
+    if found.unplaced.total:  # #4040 (S-009-68): each by its number
+        named = " ".join(f"#{ref.number}" for ref in found.unplaced.refs)
+        lines.append(f"  not placed yet: {found.unplaced.total} ({named})")
     lines += [*beside(found.skipped), *left(repo, found.unread)]
     if found.oldest_fact_at is not None:
         lines.append(f"  oldest fact: {found.oldest_fact_at:%Y-%m-%d %H:%M}Z")

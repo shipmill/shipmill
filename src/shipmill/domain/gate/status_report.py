@@ -329,6 +329,23 @@ class OpenWork:
 
 
 @dataclass(frozen=True, slots=True)
+class UnplacedItems:
+    """#4040 (S-009-68): the open items no read here places, all of them whatever the limit, the newest first"""
+
+    total: int
+    refs: tuple[ItemRef, ...]
+
+    def __post_init__(self) -> None:
+        if self.total != len(self.refs):
+            raise ValueError(f"unplaced names each item it counts: {self.total} and {len(self.refs)} refs")
+
+    @classmethod
+    def of(cls, refs: Iterable[ItemRef]) -> UnplacedItems:
+        found = tuple(sorted(dict.fromkeys(refs), key=lambda ref: -ref.number))
+        return cls(len(found), found)
+
+
+@dataclass(frozen=True, slots=True)
 class Goal:
     id: str
     title: str
@@ -440,14 +457,14 @@ class Report:
     machinery: Machinery
     unread: tuple[Gap, ...]
     folded: int
-    unplaced: int
+    unplaced: UnplacedItems
     default_branch: DefaultBranch
     skipped: tuple[Gap, ...] = ()  # left out on purpose, so no part of unread
     oldest_fact_at: dt.datetime | None = field(default=None, compare=False)
 
     @property
     def complete(self) -> bool:
-        return not self.unread and not self.unplaced
+        return not self.unread and not self.unplaced.total
 
     @property
     def verdict(self) -> StatusVerdict:
@@ -481,7 +498,8 @@ class Report:
                 return "nothing to do"
             case StatusVerdict.UNKNOWN:
                 parts = [gap.what for gap in self.unread]
-                parts += [f"{self.unplaced} open items not placed"] if self.unplaced else []
+                unplaced = self.unplaced.total
+                parts += [f"{unplaced} open items not placed"] if unplaced else []
                 return f"nothing to do in what was read; not read: {', '.join(parts)}"
 
     @property

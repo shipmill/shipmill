@@ -1,0 +1,315 @@
+"""#4040 (spec 009, S-009-66 to S-009-69): `status` takes an open item's state and holder from the derivation
+`items show` uses, over the same facts of the item cache, so what a session did while it runs shows before the gate's
+next walk. The walk, its sweep and triage's readings place an item only where the cache keeps no facts of it, or
+older ones; a hand given for an item's earlier state gives no retry for its present one; and `unplaced` names the
+items no read here places. None of it adds a call to GitHub."""
+
+import dataclasses
+import datetime as dt
+from collections.abc import Iterator, Sequence
+from pathlib import Path
+
+import jsonschema
+import pytest
+
+from shipmill.commands import status
+from shipmill.domain.author import Association, Author
+from shipmill.domain.gate.kept_report import Kept, KeptReport, Open
+from shipmill.domain.gate.status_report import Report, StepAction, UnplacedItems
+from shipmill.domain.gate.status_schema import DEFS, schema
+from shipmill.domain.gate.taken_again import Again, AgainOn
+from shipmill.domain.gate.triage_line import issue_of
+from shipmill.domain.gate.watch_row import made
+from shipmill.domain.items import item, item_rules
+from shipmill.domain.items.item import ItemFacts, MergeState, PullFacts, Rollup
+from shipmill.domain.items.kind import Kind
+from shipmill.domain.items.label import Labels
+from shipmill.domain.items.listing import Listed, Listing
+from shipmill.domain.items.source import Known
+from shipmill.domain.items.triage_shown import TriageRow
+from shipmill.domain.items.walk import GateRecord
+from shipmill.domain.reference import ItemRef
+from shipmill.forge import item_facts
+from shipmill.ops import item_answer, status_items
+from shipmill.ops.status_facts import Shown, together
+from shipmill.ops.status_report import Pull, report
+from shipmill.store.answers import ANSWER_AGE
+from shipmill.store.cache import Cache, NoReads
+from shipmill.store.kept_report import save_report
+from shipmill.views.status import answer as answer_text
+
+from . import test_s169_status as harness
+from . import threads, triage_rules, verdicts
+from .test_3843_status_from_kept import GATED, gate_here, no_live
+from .test_3967_status_answer import where
+from .test_s158_item_cache import HEAD_A, LOCAL, T0, Clock, Forge, iso
+from .test_s158_triage_facts import BOT, NODES
+from .test_status_picture import facts as picture
+from .test_status_picture import gate
+
+REPO = "o/r"
+OWNER = Author("amy", Association.OWNER)
+MINUTE, HOUR, DAY = dt.timedelta(minutes=1), dt.timedelta(hours=1), dt.timedelta(days=1)
+WALKED = T0 - HOUR  # the gate's last walk and triage's reading, before the session's writes
+NOW = T0 + 4 * MINUTE
+TRIAGED, BUILT, PULLED, ANSWERED = 10, 11, 12, 13
+EVERY = (TRIAGED, BUILT, PULLED, ANSWERED)
+
+
+def ref(number: int, repo: str = REPO) -> ItemRef:
+    return ItemRef(repo, number)
+
+
+def implement(repo: str = REPO) -> item.Remark:
+    return threads.remark(verdicts.verdict("implement", repo=repo), OWNER, T0 - 10 * MINUTE, repo=repo)
+
+
+def issue(number: int, repo: str = REPO, **fields: object) -> ItemFacts:
+    return ItemFacts(ref(number, repo), Kind.ISSUE, title=f"issue {number}", updated_at=iso(T0), author=OWNER, **fields)  # type: ignore[arg-type]
+
+
+def since() -> tuple[ItemFacts, ...]:
+    """The four items as a session's writes left them: an issue triaged since, an issue whose pull request opened
+    since, that pull request, and an issue whose question was answered since"""
+    linked = item.LinkedPull(PULLED, item.PullState.OPEN, item.PullLink.WHOLE, author=OWNER)
+    head = PullFacts(HEAD_A, "main", False, MergeState.CLEAN, Rollup.SUCCESS)
+    pull = ItemFacts(ref(PULLED), Kind.PULL, title="pull 12", updated_at=iso(T0), pull=head, author=OWNER)
+    answered = item_facts.issue_facts(NODES["answered, a second question withdrawn"], ("o", "r"), BOT)
+    return (
+        issue(TRIAGED, comments=(implement(),)),
+        issue(BUILT, comments=(implement(),), closes=(ref(PULLED),), pulls=(linked,)),
+        pull,
+        dataclasses.replace(answered, ref=ref(ANSWERED), updated_at=iso(T0)),
+    )
+
+
+def rules() -> item_rules.TriageRules:
+    return item_rules.TriageRules(item_rules.Setup(bot_login=BOT), triage_rules.Answers(), DAY)
+
+
+@pytest.fixture
+def cache(tmp_path: Path) -> Iterator[Cache]:
+    forge = Forge()
+    for one in since():
+        forge.put(one)
+    found = Cache(tmp_path / "shipmill", forge, Clock(NOW), listed_mounts=LOCAL)
+    found.read([ref(n) for n in EVERY], max_age=DAY)
+    yield found
+    found.close()
+
+
+def known_of(cache: Cache) -> status_items.KnownOf:
+    def of(refs: Sequence[ItemRef]) -> dict[ItemRef, Known]:
+        return {r: k for r in refs if (k := cache.known(r)) is not None}
+
+    return of
+
+
+def cached(cache: Cache) -> dict[int, status_items.CachedReading]:
+    """What `status` reads of the open items from the cache, as `commands.status.item_readings` reads it"""
+    known = status_items.gathered([ref(n) for n in EVERY], known_of(cache), BOT)
+    return status_items.readings(known, GateRecord(), NOW, rules(), REPO, BOT)
+
+
+def shown(cache: Cache, number: int) -> tuple[str | None, str | None]:
+    """The state and holder `items show N` gives"""
+    graph = item_answer.answer(
+        cache,
+        ref(number),
+        GateRecord(),
+        rules(),
+        NOW,
+        DAY,
+        start_of=lambda derivation: lambda facts: None,
+        listed=cache.refresh,
+        later=ANSWER_AGE,
+        open_age=DAY,
+    )
+    node = graph.nodes[ref(number)]
+    return node.state, None if node.holder is None else node.holder.value
+
+
+def row(number: int, state: str) -> TriageRow:
+    fields = {"tier": None, "place": None, "holder": "agent", "step": None}
+    return TriageRow.of({"number": number, "state": state, "title": f"issue {number}", "note": "", **fields})
+
+
+def listed(number: int, kind: Kind = Kind.ISSUE) -> Listed:
+    return Listed(number, kind, f"{'pull' if kind is Kind.PULL else 'issue'} {number}", T0, Labels.of(()))
+
+
+# the walk's and triage's record, kept before the session's writes: #10 new, #11 to build, #13 asks the maintainer
+BEFORE = KeptReport(
+    WALKED,
+    (made("NEEDS_DECISION", REPO, f"#{ANSWERED}", "answer it", named=(ANSWERED,)),),
+    (row(TRIAGED, "NEW"), row(BUILT, "NEEDS_PR"), row(ANSWERED, "NEEDS_DECISION")),
+    (),
+    None,
+)
+LISTED = Open(T0, Listing({n: listed(n, Kind.PULL if n == PULLED else Kind.ISSUE) for n in EVERY}), {})
+
+
+def placed(found: Shown, **changes: object) -> Report:
+    """The answer over the facts put together, as `status` reads them"""
+    return report(
+        picture(
+            *found.rows,
+            repo=REPO,
+            issues=[issue_of(r) for r in found.issues],
+            pulls=list(found.pulls),
+            unplaced={n: LISTED.listing.items[n].kind for n in found.unplaced},
+            apart=found.apart,
+            **changes,
+        )
+    )
+
+
+# -- S-009-66 -------------------------------------------------------------------------------------------------
+
+
+def test_s009_66_status_reads_the_state_and_holder_items_show_gives(cache: Cache) -> None:
+    found = cached(cache)
+    assert {n: (r.state, r.holder.value) for n, r in found.items()} == {n: shown(cache, n) for n in EVERY}
+    assert {n: r.state for n, r in found.items()} == {
+        TRIAGED: "NEEDS_PR",
+        BUILT: "IN_PROGRESS",
+        PULLED: None,  # in no waiting row: to land
+        ANSWERED: "DECIDED",
+    }
+
+
+def test_s009_66_status_places_each_item_by_the_state_the_item_cache_gives(cache: Cache) -> None:
+    walked = placed(together(REPO, Kept(BEFORE, open=LISTED)))
+    assert where(walked) == {TRIAGED: "next triage", BUILT: "next build", ANSWERED: "you answer"}
+    assert walked.unplaced.refs == (ref(PULLED),)  # no read placed the pull request opened since
+    now = placed(together(REPO, Kept(BEFORE, open=LISTED), cached=cached(cache)))
+    assert where(now) == {TRIAGED: "next build", PULLED: "next land", ANSWERED: "next triage"}
+    assert (now.folded, now.unplaced.total) == (1, 0)  # #11 is folded into its pull request
+
+
+def test_s009_66_the_walk_places_an_item_the_cache_keeps_older_facts_of(cache: Cache) -> None:
+    later = dataclasses.replace(BEFORE, at=NOW + HOUR)  # a walk after the cache's facts were read
+    found = placed(
+        together(REPO, Kept(later, open=dataclasses.replace(LISTED, at=NOW + 2 * HOUR)), cached=cached(cache))
+    )
+    assert where(found) == {TRIAGED: "next triage", BUILT: "next build", ANSWERED: "you answer", PULLED: "next land"}
+
+
+def test_s009_66_a_question_asked_since_is_the_maintainers_step_to_answer(tmp_path: Path) -> None:
+    asked = item_facts.issue_facts(NODES["asked, a second question answered and withdrawn"], ("o", "r"), BOT)
+    forge = Forge()
+    forge.put(dataclasses.replace(asked, ref=ref(14), updated_at=iso(T0)))
+    with_cache = Cache(tmp_path / "shipmill", forge, Clock(NOW), listed_mounts=LOCAL)
+    try:
+        with_cache.read([ref(14)], max_age=DAY)
+        known = status_items.gathered([ref(14)], known_of(with_cache), BOT)
+        found = status_items.readings(known, GateRecord(), NOW, rules(), REPO, BOT)
+        assert (found[14].state, found[14].holder.value) == shown(with_cache, 14) == ("NEEDS_DECISION", "maintainer")
+    finally:
+        with_cache.close()
+    walked = dataclasses.replace(BEFORE, rows=(), issues=(row(14, "NEW"),))
+    listing = Open(T0, Listing({14: listed(14)}), {})
+    assert where(placed(together(REPO, Kept(walked, open=listing)))) == {14: "next triage"}
+    now = placed(together(REPO, Kept(walked, open=listing), cached=found))
+    (step,) = now.waits_on_you.items
+    assert (step.ref, step.action, step.step) == (ref(14), StepAction.ANSWER, "answer its question")
+
+
+def test_s009_66_an_item_linked_to_a_row_the_cache_lacks_is_left_to_the_walk(cache: Cache) -> None:
+    """`items show` would read the missing row from GitHub (S-158-14); status reads none, so it doesn't guess"""
+    known = status_items.gathered([ref(n) for n in (TRIAGED, BUILT, ANSWERED)], known_of(cache), BOT)
+    del known[ref(PULLED)]
+    found = status_items.readings(known, GateRecord(), NOW, rules(), REPO, BOT)
+    assert set(found) == {TRIAGED, ANSWERED}
+
+
+def test_s009_66_the_cache_places_a_pull_request_in_a_waiting_row_the_walk_gave_another(cache: Cache) -> None:
+    asked = dataclasses.replace(BEFORE, rows=(made("NEEDS_DECISION", REPO, "#12 #13", "answer", named=(12, 13)),))
+    walked = placed(together(REPO, Kept(asked, open=LISTED)))
+    assert where(walked)[PULLED] == "you answer"
+    now = placed(together(REPO, Kept(asked, open=LISTED), cached=cached(cache)))
+    assert where(now)[PULLED] == "next land"
+
+
+# -- S-009-67 -------------------------------------------------------------------------------------------------
+
+
+def test_s009_67_a_hand_of_an_earlier_state_gives_no_retry_for_the_present_one(cache: Cache) -> None:
+    later = NOW + 3 * HOUR
+    again = {
+        f"ISSUES NEW #{TRIAGED}": Again(AgainOn.TIME, later),
+        f"ISSUES NEEDS_PR #{BUILT}": Again(AgainOn.TIME, later),
+    }
+    hands = gate(again=again)
+    walked = placed(together(REPO, Kept(BEFORE, open=LISTED)), gate=hands)
+    retried = {w.ref.number: w.retry_at for w in walked.next.items if w.ref is not None}
+    assert retried == {TRIAGED: later, BUILT: later}
+    now = placed(together(REPO, Kept(BEFORE, open=LISTED), cached=cached(cache)), gate=hands)
+    works = {w.ref.number: w for w in now.next.items if w.ref is not None}
+    assert set(works) == {TRIAGED, PULLED, ANSWERED}
+    assert all((w.retry_on, w.retry_at, w.retry_when) == (None, None, None) for w in works.values())
+
+
+def test_s009_67_an_unchanged_state_keeps_its_hands_retry(cache: Cache) -> None:
+    later = NOW + 3 * HOUR
+    still = dataclasses.replace(BEFORE, issues=(row(TRIAGED, "NEEDS_PR"), *BEFORE.issues[1:]))
+    hands = gate(again={f"ISSUES NEEDS_PR #{TRIAGED}": Again(AgainOn.TIME, later)})
+    now = placed(together(REPO, Kept(still, open=LISTED), cached=cached(cache)), gate=hands)
+    (work,) = [w for w in now.next.items if w.ref == ref(TRIAGED)]
+    assert (work.retry_on, work.retry_at) == (AgainOn.TIME, later)
+
+
+# -- S-009-68 -------------------------------------------------------------------------------------------------
+
+
+def test_s009_68_unplaced_names_each_item_no_read_places() -> None:
+    found = report(picture(unplaced={30: Kind.ISSUE, 31: Kind.PULL}, pulls=[Pull(31, False, MergeState.CLEAN, "main")]))
+    repo = found.repo
+    assert found.unplaced == UnplacedItems(2, (ItemRef(repo, 31), ItemRef(repo, 30)))
+    answered = status.Status.of(found, 0)
+    assert answered.unplaced == found.unplaced  # every one, whatever the limit
+    assert "  not placed yet: 2 (#31 #30)" in answer_text(answered, ())
+    properties = DEFS["unplaced"]["properties"]
+    assert isinstance(properties, dict)
+    assert list(properties) == [f.name for f in dataclasses.fields(UnplacedItems)]
+    record = {"total": 2, "refs": [f"{repo}#31", f"{repo}#30"]}
+    jsonschema.validate(record, {"$schema": schema()["$schema"], "$defs": dict(DEFS), "$ref": "#/$defs/unplaced"})
+    with pytest.raises(ValueError, match="names each item"):
+        UnplacedItems(1, ())
+
+
+# -- S-009-69 -------------------------------------------------------------------------------------------------
+
+
+WEB = harness.REPO
+
+
+def world(tmp_path: Path, facts: bool) -> Path:
+    """A checkout of WEB whose gate walked an hour ago, reading #4 new, and whose item cache keeps the open items'
+    list and, with facts, #4 triaged since"""
+    root = harness.checkout(tmp_path / "repo", GATED)
+    state = gate_here(root)
+    walked = harness.NOW - HOUR
+    save_report(state, KeptReport(walked, (), (row(4, "NEW"),), (), None))
+    kept = Cache(state, NoReads(), clock=lambda: harness.NOW, listed_mounts="")
+    try:
+        assert kept.keep(WEB, Listing({4: Listed(4, Kind.ISSUE, "four", walked, Labels.of(()))}), harness.NOW, None)
+        if facts:
+            triaged = dataclasses.replace(issue(4, WEB, comments=(implement(WEB),)), updated_at=iso(harness.NOW))
+            assert kept.write(triaged, harness.NOW)
+    finally:
+        kept.close()
+    return root
+
+
+def test_s009_69_a_plain_status_makes_no_more_github_calls_than_before(tmp_path: Path) -> None:
+    runs = {}
+    for facts in (False, True):
+        (tmp_path / str(facts)).mkdir()
+        given, reads = no_live(tmp_path / str(facts))
+        ran = harness.shipmill(given, "--repo", str(world(tmp_path / str(facts), facts)), "status", "--json")
+        kinds = {w["ref"]: w["kind"] for w in ran.answer["next"]["items"] if w["ref"] is not None}
+        runs[facts] = (reads.gh, kinds)
+    assert runs[False][1] == {f"{WEB}#4": "triage"}  # as the walk left it
+    assert runs[True][1] == {f"{WEB}#4": "build"}  # as the item cache has it now
+    assert runs[True][0] == runs[False][0]  # the same GitHub calls, through the injected runner

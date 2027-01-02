@@ -236,6 +236,12 @@ DEFS: Mapping[str, Schema] = {
             " same number for every goal. total is the whole count only when this is 0"
         ),
     ),
+    "unplaced": fields(
+        "The open items no read here places: no kept read names them, and the item cache keeps no facts of them, or"
+        " its read doesn't know who opened them; complete is false while there are any",
+        total=count(TOTAL),
+        refs=many("ref", "Each of them, whatever the limit, the newest first"),
+    ),
     "landed": fields(
         "A merged pull request",
         ref=ref("ref"),
@@ -394,7 +400,7 @@ def whole() -> Schema:
         unread=ref("unread"),
         skipped=ref("skipped"),
         folded=count("Open issues left out because the open pull request that closes them is counted instead"),
-        unplaced=count("Open items no read has placed yet; complete is false while there are any"),
+        unplaced=ref("unplaced"),
         oldest_fact_at=or_null("time", "When the oldest fact used here was read; null when nothing was"),
     )
 

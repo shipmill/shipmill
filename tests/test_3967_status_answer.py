@@ -39,6 +39,7 @@ from shipmill.domain.gate.status_report import (
     StatusVerdict,
     StepAction,
     TakenBy,
+    UnplacedItems,
     WaitsOnOthers,
     WaitsOnYou,
     Work,
@@ -128,7 +129,7 @@ def where(found: Report) -> dict[int, str]:
 def test_s009_37_an_open_issue_goes_where_its_step_is_now(issue: Issue, placed: str) -> None:
     found = report(facts(issues=[issue]))
     assert where(found) == {5: placed}
-    assert found.folded == found.unplaced == 0
+    assert found.folded == found.unplaced.total == 0
 
 
 def test_s009_37_an_accepted_opportunity_waits_on_no_accept() -> None:
@@ -146,7 +147,7 @@ def test_s009_37_an_issue_its_open_pull_request_closes_is_folded_into_it() -> No
 
 def test_s009_37_an_item_no_read_placed_is_counted_as_such_and_the_answer_is_not_complete() -> None:
     found = report(facts(unplaced={5: Kind.ISSUE}))
-    assert (found.unplaced, found.complete, found.verdict) == (1, False, StatusVerdict.UNKNOWN)
+    assert (found.unplaced.total, found.complete, found.verdict) == (1, False, StatusVerdict.UNKNOWN)
     assert found.summary == "nothing to do in what was read; not read: 1 open items not placed"
 
 
@@ -184,7 +185,7 @@ def test_s009_38_each_open_item_is_counted_once_at_every_limit(limit: int | None
     issues, pulls, rows = crowd(250)
     whole = report(facts(*rows, issues=issues, pulls=pulls))
     cut = whole.cut(limit)
-    counted = cut.waits_on_you.total + cut.waits_on_others.total + cut.next.total + cut.folded + cut.unplaced
+    counted = cut.waits_on_you.total + cut.waits_on_others.total + cut.next.total + cut.folded + cut.unplaced.total
     assert counted == 250
     assert len(where(whole)) == 250 - whole.folded
     for group, by in (
@@ -226,7 +227,7 @@ def test_s009_38_the_default_answer_on_250_open_items_is_under_10_kb(tmp_path: P
     assert len(ran.out.encode()) < 10_000
     counted = sum(answer[group]["total"] for group in ("waits_on_you", "waits_on_others", "next"))
     without_item = sum(1 for s in shown(tmp_path, reads, gh, root, "waits_on_you") if s["ref"] is None)
-    assert counted - without_item + answer["folded"] + answer["unplaced"] == 250
+    assert counted - without_item + answer["folded"] + answer["unplaced"]["total"] == 250
 
 
 def shown(tmp_path: Path, reads: Reads, gh: object, root: Path, section: str) -> list[dict[str, object]]:
@@ -251,7 +252,7 @@ def made(**changes: object) -> Report:
         Machinery.of([], []),
         (),
         0,
-        0,
+        UnplacedItems.of(()),
         DefaultBranch("main", CommitChecks.GREEN),
         oldest_fact_at=NOW,
     )

@@ -206,6 +206,6 @@ def test_s036_13_status_reads_a_team_only_with_person_line(tmp_path: Path, ws: M
     assert found.waits_on_others.items == (
         OthersWait(ItemRef(STATUS_REPO, 7), issue.title, On.PERSON, "@example-org/legal"),
     )
-    assert (found.waits_on_you.total, found.next.total, found.unplaced) == (0, 0, 0)
+    assert (found.waits_on_you.total, found.next.total, found.unplaced.total) == (0, 0, 0)
     (row,) = ws.intake("o/r", 0, printed, [], no_comments)
     assert row.detail == "WITH_PERSON #7 (@example-org/legal)"

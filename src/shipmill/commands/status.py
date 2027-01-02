@@ -28,7 +28,7 @@ from typing import Any
 
 from shipmill import cli_command, ops, policy
 from shipmill.commands import arguments
-from shipmill.commands.item_read import github_reads
+from shipmill.commands.item_read import ReadSettings, cached_readings, github_reads
 from shipmill.commands.state_triage import Asked as TriageAsked
 from shipmill.commands.state_triage import Triage
 from shipmill.commands.state_triage import read as read_triage
@@ -62,6 +62,7 @@ from shipmill.domain.gate.status_report import (
     Report,
     Section,
     StatusVerdict,
+    UnplacedItems,
     WaitsOnOthers,
     WaitsOnYou,
 )
@@ -105,6 +106,7 @@ from shipmill.ops.host_checks import (
     with_again,
 )
 from shipmill.ops.item_answer import direction_of
+from shipmill.ops.status_items import CachedReading
 from shipmill.ops.status_report import MAINTAINER_LABELS, READY_LABEL, Facts, GoalSeen, report, works
 from shipmill.policy import requires, role_table
 from shipmill.policy.agents import MAINTAINER, AgentsConfig, Filler, RolesConfig
@@ -486,7 +488,7 @@ class Status(ops.Result):
     complete: bool
     unread: tuple[Gap, ...]
     folded: int
-    unplaced: int
+    unplaced: UnplacedItems
     default_branch: DefaultBranch
     skipped: tuple[Gap, ...]
     oldest_fact_at: dt.datetime | None
@@ -525,7 +527,7 @@ class StatusSection(ops.Result, Keyed):
     def of(cls, found: Report, section: Section, limit: Limit) -> StatusSection:
         needs = Needs(section)
         unread, skipped = needs.gaps(found.unread), needs.gaps(found.skipped)
-        complete = not unread and not (section in ITEM_PARTS and found.unplaced)
+        complete = not unread and not (section in ITEM_PARTS and found.unplaced.total)
         value = getattr(found.cut(limit), section.value)
         return cls(NAME, found.repo, section, value, complete, unread, skipped, found.oldest_fact_at)
 
@@ -591,6 +593,7 @@ class Found:
     unplaced: tuple[int, ...] = ()
     goals_read: dt.datetime | None = None  # #3993: when the kept goals' report was read; None: a read of now
     trusted_only: bool = False  # #4027: triage's read gives each outsider's issue as UNTRUSTED
+    apart: Mapping[int, status_facts.PullPlace] = field(default_factory=dict)  # #4040: placed by the item cache
 
 
 def gate_here(gate: Gate, state: Path | None) -> bool:
@@ -774,6 +777,34 @@ class Cached:
     error: str | None = None
 
 
+def item_readings(
+    repo: str,
+    top: Path,
+    state: Path | None,
+    opened: Open | None,
+    bot: str | None,
+    settings: policy.Settings | None,
+    roles: Sequence[str],
+    host: Host,
+    notes: list[str],
+) -> Mapping[int, CachedReading]:
+    """#4040 (S-009-66): each open item's state and holder as `items show` derives them, from the facts the item cache
+    in state keeps of the kept listing's open items and of what they reach, with the gate's record (`tick.json`,
+    `handed.json`), read as it is, with no GitHub call (D-211, S-009-69). None without a cache or a listing; a cache
+    that can't be read, or rules that ask for what it doesn't keep, are a note, and the walk's record places every
+    item as before (D-55)"""
+    if state is None or opened is None or not kept_in(state):
+        return {}
+    read = ReadSettings() if settings is None else ReadSettings.of(settings)
+    try:
+        return cached_readings(
+            state, top, repo, opened.listing, bot, read, roles, host.now, host.mounts(), notes.append
+        )
+    except (ShipmillError, OSError) as exc:
+        notes.append(f"the item cache's states weren't read, so the walk placed each item: {first_line(exc)}")
+        return {}
+
+
 def cached(state: Path | None, repo: str, numbers: Sequence[int], bot: str | None, host: Host) -> Cached:
     """The cache's facts of the items of numbers; one it keeps no facts of is left out"""
     if state is None or not kept_in(state):
@@ -863,10 +894,16 @@ UNREAD_PARTS: Mapping[str, tuple[GapPart, ...]] = {
 }
 
 
-def from_kept(repo: str, kept: Kept, loop: Sequence[WatchRow], tag: str | None) -> Found:
+def from_kept(
+    repo: str,
+    kept: Kept,
+    loop: Sequence[WatchRow],
+    tag: str | None,
+    readings: Mapping[int, CachedReading] | None = None,
+) -> Found:
     """#3843: the answer's facts from what this host keeps. loop: the rows of the gate's own files, read now;
-    tag: `checked_tag`"""
-    shown = status_facts.together(repo, kept, tag)
+    tag: `checked_tag`; readings: each open item's as the item cache gives it (#4040, `item_readings`)"""
+    shown = status_facts.together(repo, kept, tag, readings)
     unread = tuple(Gap.of(one) for part in shown.parts if part.at is None for one in UNREAD_PARTS[part.name])
     oldest = min((part.at for part in shown.parts if part.at is not None), default=None)
     return Found(
@@ -879,6 +916,7 @@ def from_kept(repo: str, kept: Kept, loop: Sequence[WatchRow], tag: str | None) 
         shown.unplaced,
         shown.goals_at,
         shown.trusted_only,
+        shown.apart,
     )
 
 
@@ -978,7 +1016,11 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
                 loop += gate_waits(repo, gate, state, host, now)
             except ShipmillError as exc:
                 notes.append(f"what the gate waits on wasn't read: {first_line(exc)}")
-            found = from_kept(repo, kept, loop, checked_tag(git, top, kept.walk))
+            readings: Mapping[int, CachedReading] = {}
+            # #4040: an item's state is the one `items show` gives, by the roles the placing reads anyway (S-009-69)
+            if here and needs.maintainer:
+                readings = item_readings(repo, top, state, kept.open, bot, settings, flags(), host, notes)
+            found = from_kept(repo, kept, loop, checked_tag(git, top, kept.walk), readings)
         else:
             found = live(gate)
             if here and state is not None and needs.section is None:
@@ -1075,6 +1117,7 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
             labelled_asked=frozenset(n for n, i in listed.items() if i.asked),
             incidents=frozenset(n for n, i in listed.items() if rules.incident in i.labels),
             unplaced={n: listed[n].kind for n in found.unplaced},
+            apart=found.apart,
             here=here,
             flight=None if landed is None else landed[0],
             flight_at=None if landed is None else landed[1],

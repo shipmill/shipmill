@@ -41,6 +41,7 @@ from shipmill.domain.gate.status_report import (
     RunKind,
     StepAction,
     TakenBy,
+    UnplacedItems,
     WaitsOnOthers,
     WaitsOnYou,
     Work,
@@ -103,7 +104,16 @@ from shipmill.ops.host_checks import (
     sessions_check,
     shipmill_check,
 )
-from shipmill.ops.status_facts import CLOSED_STATES
+from shipmill.ops.status_facts import (
+    AGENT_DRAFT,
+    AGENT_DRAFT_HELD,
+    CLOSED_STATES,
+    DRAFT,
+    TO_MERGE,
+    WAITS_ON,
+    WITH_PERSON,
+    PullPlace,
+)
 from shipmill.policy.agents import MAINTAINER, Filler
 from shipmill.policy.autonomy import Autonomy, AutonomyPolicy, Hold, StageKind, StageLevel
 from shipmill.policy.gate_job import Gate
@@ -299,6 +309,7 @@ class Facts:
     labelled_asked: frozenset[int] = frozenset()  # #4032: the open items labelled needs-decision, as the list has them
     incidents: frozenset[int] = frozenset()  # #4033: the open items with the incident label, as the list has them
     unplaced: Mapping[int, Kind] = field(default_factory=dict)  # #3235: the open items no kept read has placed
+    apart: Mapping[int, PullPlace] = field(default_factory=dict)  # #4040: pull requests placed by their cached facts
     here: bool = False  # #3943: whether a gate of the repo keeps its records on this host
     flight: InFlight | None = None  # #3943: the newest in-flight record the gate kept, with the last landed
     flight_at: dt.datetime | None = None  # #4028: when the gate wrote that record
@@ -605,9 +616,41 @@ class Placing:
             return Theirs(On.UPSTREAM, str(found[0]))
         return Theirs(on, None if listed is None else str(ItemRef(self.repo, int(listed["number"]))))
 
+    def apart(self, p: Pull, place: PullPlace) -> Where:
+        """#4040: an open pull request by the row its cached facts give, as `pull` places one a row names"""
+        row = place.row
+        if row == "NEEDS_DECISION":
+            return self.answer(p.number)
+        if row == "UNTRUSTED":
+            return Yours(StepAction.DO, REVIEW_OUTSIDER)
+        if row == TO_MERGE:
+            return Yours(StepAction.MERGE, self.merged_into(p))
+        if row == WITH_PERSON:
+            who = " ".join(place.people)
+            if maintainers_merge(p.maintainer, who, [str(f) for f in self.facts.maintainer]):  # D-153
+                return Yours(StepAction.MERGE, MERGE_READ)
+            return Theirs(On.PERSON, who or None)
+        if row == WAITS_ON:
+            own = [ref for ref in place.waits if self.own(ref)]
+            if own:
+                return Theirs(On.ITEM, str(own[0]))
+            return Theirs(On.UPSTREAM, str(place.waits[0])) if place.waits else Theirs(On.ITEM)
+        if row == AGENT_DRAFT_HELD:
+            return Theirs(On.ITEM)
+        if row == AGENT_DRAFT:
+            return Agents(WorkKind.LAND, 3)
+        if row == DRAFT:
+            return Theirs(On.PERSON)
+        fix = landing_fix(self.facts)  # to land, as a PRS_OPEN row's
+        return Agents(WorkKind.LAND, 3) if fix is None else Yours(StepAction.MERGE, fix)
+
     def pull(self, p: Pull) -> Where:
-        """An open pull request by the watch row that names it, as the gate's walk lists it (S-141-4)"""
+        """An open pull request by the watch row that names it, as the gate's walk lists it (S-141-4), or by the row
+        its cached facts give where they are newer and give another (#4040)"""
         number = p.number
+        place = self.facts.apart.get(number)
+        if place is not None:
+            return self.apart(p, place)
         people, waits = dict(self.parked.people), dict(self.parked.waits)
         if number in self.asked:
             return self.answer(number)
@@ -1439,7 +1482,7 @@ def report(facts: Facts) -> Report:
         machinery_of(facts, work),
         facts.unread,
         sum(1 for where in places.values() if isinstance(where, Folded)),
-        sum(1 for where in places.values() if isinstance(where, Unplaced)),
+        UnplacedItems.of(ItemRef(facts.repo, n) for n, where in places.items() if isinstance(where, Unplaced)),
         default_of(facts),
         left_out(facts, places, yours),
         facts.oldest,

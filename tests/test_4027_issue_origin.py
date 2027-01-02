@@ -633,7 +633,7 @@ def unknown(tmp_path: Path, item: dict[str, Any], capsys: pytest.CaptureFixture[
         assert answer[group]["items"] == [], group
     [gap] = [gap for gap in answer["unread"] if gap["part"] == "issue_authors"]
     assert gap["count"] == 1 and "login" in gap["what"]
-    assert (answer["unplaced"], answer["complete"]) == (1, False)
+    assert (answer["unplaced"]["total"], answer["complete"]) == (1, False)
 
 
 @pytest.mark.parametrize("by", [APP, {"__typename": "Bot", "login": "another-app"}])
