@@ -13,14 +13,16 @@ import jsonschema
 import pytest
 
 from shipmill.commands import status
+from shipmill.commands.item_read import ReadSettings, kept_rules
 from shipmill.domain.author import Association, Author
+from shipmill.domain.errors import ShipmillError
 from shipmill.domain.gate.kept_report import Kept, KeptReport, Open
 from shipmill.domain.gate.status_report import Report, StepAction, UnplacedItems
 from shipmill.domain.gate.status_schema import DEFS, schema
 from shipmill.domain.gate.taken_again import Again, AgainOn
 from shipmill.domain.gate.triage_line import issue_of
 from shipmill.domain.gate.watch_row import made
-from shipmill.domain.items import item, item_rules
+from shipmill.domain.items import item, item_marks, item_rules
 from shipmill.domain.items.item import ItemFacts, MergeState, PullFacts, Rollup
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import Labels
@@ -28,18 +30,21 @@ from shipmill.domain.items.listing import Listed, Listing
 from shipmill.domain.items.source import Known
 from shipmill.domain.items.triage_shown import TriageRow
 from shipmill.domain.items.walk import GateRecord
+from shipmill.domain.marks import plan_marks
 from shipmill.domain.reference import ItemRef
 from shipmill.forge import item_facts
 from shipmill.ops import item_answer, status_items
 from shipmill.ops.status_facts import Shown, together
 from shipmill.ops.status_report import Pull, report
+from shipmill.policy.triage_settings import TriageSettings
 from shipmill.store.answers import ANSWER_AGE
 from shipmill.store.cache import Cache, NoReads
 from shipmill.store.kept_report import save_report
 from shipmill.views.status import answer as answer_text
 
+from . import pairs, threads, triage_rules, verdicts
+from . import test_s165_self_found_hold as s165
 from . import test_s169_status as harness
-from . import threads, triage_rules, verdicts
 from .test_3843_status_from_kept import GATED, gate_here, no_live
 from .test_3967_status_answer import where
 from .test_s158_item_cache import HEAD_A, LOCAL, T0, Clock, Forge, iso
@@ -221,6 +226,27 @@ def test_s009_66_an_item_linked_to_a_row_the_cache_lacks_is_left_to_the_walk(cac
     del known[ref(PULLED)]
     found = status_items.readings(known, GateRecord(), NOW, rules(), REPO, BOT)
     assert set(found) == {TRIAGED, ANSWERED}
+
+
+@pytest.mark.usefixtures("tmp_checkout")  # the plan item's body is filed as `shipmill gh issue create` sends it
+def test_s009_66_a_plan_the_cache_keeps_no_answer_of_leaves_every_item_to_the_walk(tmp_path: Path) -> None:
+    """A self-found plan item asks its plan's state, which status reads none of: it refuses, as a spec's read does,
+    and doesn't read the item held, which `items show` (reading the plan) wouldn't give (S-009-66, S-009-69)"""
+    pair = pairs.pair(plan_marks.ITEM, "o/r", plan="#5", work="W-1")
+    body = s165.filed(f"{item_marks.pair('o/r', serves=('G-15',))}\n{pair}\nThe item.")
+    (found,) = s165.facts_of(s165.node(body)).values()
+    kept = Cache(tmp_path / "shipmill", NoReads(), clock=lambda: s165.NOW, listed_mounts="")
+    said: list[str] = []
+    try:
+        assert kept.write(found, s165.NOW)
+        settings = ReadSettings(triage=TriageSettings(self_found_since=s165.SINCE))
+        listing = Listing({found.ref.number: Listed(found.ref.number, Kind.ISSUE, "t", s165.NOW, Labels.of(()))})
+        rules = kept_rules(settings, tmp_path, REPO, kept, BOT, (), listing, said.append)
+        known = status_items.gathered([found.ref], known_of(kept), BOT)
+        with pytest.raises(ShipmillError, match="status reads none from GitHub"):
+            status_items.readings(known, GateRecord(), s165.NOW, rules, REPO, BOT)
+    finally:
+        kept.close()
 
 
 def test_s009_66_the_cache_places_a_pull_request_in_a_waiting_row_the_walk_gave_another(cache: Cache) -> None:

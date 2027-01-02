@@ -340,6 +340,10 @@ def triage_rules(
     return rules_of
 
 
+class Unkept(ShipmillError):
+    """#4040: a read the item cache keeps no answer of, which status doesn't make"""
+
+
 class KeptOnly:
     """#4040 (S-009-69): `domain.RepoReads` for rules that read only what the item cache keeps, as `status` derives
     with them: each read of GitHub refuses, so `KeptRepoReads` over it serves a kept answer and makes no call. The
@@ -350,7 +354,7 @@ class KeptOnly:
 
     @staticmethod
     def _unkept(what: str) -> ShipmillError:
-        return ShipmillError(f"the item cache keeps no answer for {what}, and status reads none from GitHub")
+        return Unkept(f"the item cache keeps no answer for {what}, and status reads none from GitHub")
 
     def tags(self, repo: str, before: str | None = None, *, max_age: dt.timedelta) -> Answer:
         raise self._unkept(f"{repo}'s tags")
@@ -376,7 +380,21 @@ class KeptOnly:
 
 def unkept_query(query: str, variables: dict[str, str | int]) -> dict[str, Any]:
     """#4040: the GraphQL read of rules that read only what the item cache keeps, which refuses"""
-    raise ShipmillError("the item cache keeps no answer for this read, and status reads none from GitHub")
+    raise Unkept("the item cache keeps no answer for this read, and status reads none from GitHub")
+
+
+class KeptWork(LiveWork):
+    """#4040: `LiveWork` over reads that serve only what the item cache keeps. A plan it keeps no answer of refuses, as
+    a spec's read does, where `LiveWork` says so and reads the issue held: `items show` reads that plan from GitHub, so
+    status places no item by a read it didn't make (S-009-66)"""
+
+    def plan_state(self, repo: str, number: int, maintainers: frozenset[str]) -> str | None:
+        try:
+            return self.plan(self.run, repo, number, maintainers)
+        except Unkept:
+            raise
+        except ShipmillError:
+            return super().plan_state(repo, number, maintainers)
 
 
 def kept_rules(
@@ -400,7 +418,7 @@ def kept_rules(
         land = Autonomy.PROPOSE
     answers = RuleReads(
         KeptRepoReads(cache, KeptOnly(lambda: direction(top))),
-        LiveWork(StoredReads(cache, AS_IS).through(unkept_query), read_plan_state, say),
+        KeptWork(StoredReads(cache, AS_IS).through(unkept_query), read_plan_state, say),
         lambda tag: STABLE_TAG.match(tag) is not None,
         (top / DIRECTION).is_file(),
         AS_IS,
