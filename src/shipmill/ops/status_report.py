@@ -109,7 +109,6 @@ from shipmill.ops.status_facts import (
     AGENT_DRAFT_HELD,
     CLOSED_STATES,
     DRAFT,
-    TO_MERGE,
     WAITS_ON,
     WITH_PERSON,
     PullPlace,
@@ -623,8 +622,6 @@ class Placing:
             return self.answer(p.number)
         if row == "UNTRUSTED":
             return Yours(StepAction.DO, REVIEW_OUTSIDER)
-        if row == TO_MERGE:
-            return Yours(StepAction.MERGE, self.merged_into(p))
         if row == WITH_PERSON:
             who = " ".join(place.people)
             if maintainers_merge(p.maintainer, who, [str(f) for f in self.facts.maintainer]):  # D-153

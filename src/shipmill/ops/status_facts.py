@@ -114,9 +114,9 @@ LAND_ROWS = frozenset({PRS_OPEN, "LAND_DUE", LAND_QUEUED, VETOED})  # a pull req
 @dataclass(frozen=True, slots=True)
 class PullPlace:
     """#4040: an open pull request set apart from the rows, placed by the row its cached facts give (S-009-66): one
-    of the waiting rows `items show` reads (NEEDS_DECISION, UNTRUSTED, AGENT_DRAFT_HELD, or PRS_PARKED's TO_MERGE,
-    WITH_PERSON and WAITS_ON), AGENT_DRAFT for the App's own draft, DRAFT for a person's, else PRS_OPEN, to land;
-    with what it waits on and whom, as @login"""
+    of the waiting rows `items show` reads (NEEDS_DECISION, UNTRUSTED, AGENT_DRAFT_HELD, or PRS_PARKED's WITH_PERSON
+    and WAITS_ON), AGENT_DRAFT for the App's own draft, DRAFT for a person's, else PRS_OPEN, to land, as one the rows
+    don't park TO_MERGE is (`reviewed_place`); with what it waits on and whom, as @login"""
 
     row: str
     waits: tuple[ItemRef, ...] = ()
