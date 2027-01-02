@@ -30,7 +30,7 @@ know a state of the watch or of triage to read it:
 ```
 shipmill/shipmill (https://github.com/shipmill/shipmill): WAITS ON YOU
   2 to answer, 1 to merge
-  running: nothing (not read: the workflow runs; shipmill status --fresh reads them)
+  running: nothing
   waits on you: 3
     answer: https://github.com/shipmill/shipmill/issues/206 "Which registry should rc builds go to" (frees 2)
       answer its question; read it: gh issue view 206 -R shipmill/shipmill --json title,body,comments
@@ -43,13 +43,14 @@ shipmill/shipmill (https://github.com/shipmill/shipmill): WAITS ON YOU
     ...
     2 more: uvx shipmill==0.463.0 status --section next --limit all
   goals: 1
-    G-2 not met (p90 9.6 d), 3 open and 2 not read: a change reaches a release within a week
+    G-2 not met (p90 9.6 d), 3 open: a change reaches a release within a week
   last landed: https://github.com/shipmill/shipmill/pull/30 2026-10-07 09:12Z
   releases: ok
   default branch: main, checks green
   machinery: ok
     notice: the shipmill plugin is older than the latest release
   oldest fact: 2026-10-07 12:00Z
+  unknown here: the workflow runs, the goals of 2 open items; shipmill status shipmill/shipmill --fresh reads them
 ```
 
 ### Where an item goes
@@ -278,7 +279,7 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
   line. A kept read's active runs are not shown, since they are over in minutes; what the gate's own files say
   (its job, pauses, backoff) is read on every run
   - Amended by #3967: the age is `oldest_fact_at`, a part with no record is named in `unread`, and an open item no kept read places counts in `unplaced`
-  - Amended by #4037 (the maintainer's answer of 2027-01-02, option 1): the text gives what this answer doesn't know in one line at its end, under one name, with one command that reads it (`shipmill status <owner/name> --fresh`): the parts in `unread`, the open items counted in `unplaced`, and a release state not read. It no longer prints `not read`, `never read here`, `not placed yet` or `releases: unread` elsewhere. The JSON is unchanged
+  - Amended by #4037 (the maintainer's answers of 2027-01-02, option 1 on #4037 and option 2 on #4044): the text gives what this answer doesn't know in one line at its end, under one name, with one command that reads it (`shipmill status <owner/name> --fresh`): the parts in `unread`, the open items counted in `unplaced`, a release state not read, and what `skipped` names (the workflow runs, the open items whose goals no read here kept, the questions with no date). It no longer prints `not read`, `never read here`, `not placed yet` or `releases: unread` elsewhere: the running line, a goal's count (S-009-52) and the `facts` line leave those gaps to that closing line. The JSON is unchanged
 - S-009-29: the verdict and its reasons over kept facts are the live read's over the same facts
 - S-009-30: `shipmill status --fresh` makes the full live read and keeps it for the next run. With no gate on
   this host, or nothing kept yet, `status` reads live too, and the `facts` line says why
@@ -338,7 +339,7 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
   text says that a person has to take it up. Such an item that holds others comes first in `waits_on_others`, whose items
   each say in `frees` how many wait behind them. An issue a verdict postponed with no condition waits on the next stable release
   where the config releases on the stable lane
-  - Amended by #4037 (the maintainer's answer of 2027-01-02, option 1): in place of saying that a person has to take it up, the text says that no read here names a condition that would move the item, and whose step it is: the holder its state names, or the maintainer where no read names one. `person_takes_up` and the JSON are unchanged
+  - Amended by #4037 (the maintainer's answers of 2027-01-02, option 1 on #4037 and option 2 on #4044): in place of saying that a person has to take it up, the text says that no read here names a condition that would move the item, and whose step it is: the holder its state names, or `nobody named` where no read names one. `person_takes_up` and the JSON are unchanged
 - S-009-54: a standing measure with no measure to read has the state `unmeasured`
 - S-009-55: a question's `since` comes from the item cache, else from the gate's record of the questions that wait;
   `skipped` says how many questions have neither
