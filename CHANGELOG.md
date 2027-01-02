@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.478.1] - 2027-01-02
+
+### Fixed
+
+- Gate: an open issue with the incident label gives a session its `INCIDENT_OPEN` row only when shipmill or a trusted person wrote it and no question waits on it, as `issue_origin.origin` and the question rule read it; an outsider's is the maintainer's, and `status` says an issue with the incident label waits to be read, an unknown author's is nobody's, and one with an open question is the maintainer's until a trusted answer. The change check's one query and the watch's own read of the incidents carry each one's author, association, body and comments for it (#4033)
+
 ## [0.478.0] - 2027-01-02
 
 ### Changed
@@ -6967,7 +6973,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.478.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.478.1...HEAD
+[0.478.1]: https://github.com/shipmill/shipmill/compare/v0.478.0...v0.478.1
 [0.478.0]: https://github.com/shipmill/shipmill/compare/v0.477.0...v0.478.0
 [0.477.0]: https://github.com/shipmill/shipmill/compare/v0.476.0...v0.477.0
 [0.476.0]: https://github.com/shipmill/shipmill/compare/v0.475.0...v0.476.0
