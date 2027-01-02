@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.473.0] - 2027-01-02
+
+### Changed
+
+- The gate's walk builds what it found in one place, `finish`, by field names, for a walk that stopped at its picks and for one that read every tier, so no two of its fields can be swapped by position; what the walk hands and reads is unchanged (#3824)
+
+### Fixed
+
+- S-011-14 as #4028 amended it (a gate waiting out its retry is no problem and has no fix) now has a test that names it (#4028)
+
 ## [0.472.0] - 2027-01-01
 
 ### Breaking
@@ -6903,7 +6913,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.472.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.473.0...HEAD
+[0.473.0]: https://github.com/shipmill/shipmill/compare/v0.472.0...v0.473.0
 [0.472.0]: https://github.com/shipmill/shipmill/compare/v0.471.0...v0.472.0
 [0.471.0]: https://github.com/shipmill/shipmill/compare/v0.470.1...v0.471.0
 [0.470.1]: https://github.com/shipmill/shipmill/compare/v0.470.0...v0.470.1
