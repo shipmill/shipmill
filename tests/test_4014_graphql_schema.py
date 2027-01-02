@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from graphql import GraphQLSchema
 
+import tests.graphql_scan as graphql_scan
 from tests import github_schema
 from tests.github_schema import problems, schema
 from tests.graphql_scan import Way, places, scan
@@ -144,6 +145,69 @@ def test_the_scan_finds_a_bare_query_sent_through_a_sender_by_name(tmp_path: Pat
         ("shipmill.pieces:named", Way.WRITES),
     } <= found
     assert "shipmill.bare:viewer" in unregistered(p.key for p in scan(package, tmp_path))
+
+
+def test_the_scan_finds_a_whole_shorthand_query_and_no_braces_that_arent_one(tmp_path: Path) -> None:
+    package = tmp_path / "shipmill"
+    package.mkdir()
+    (package / "braces.py").write_text(
+        textwrap.dedent(
+            """
+            VIEWER = "{ viewer { login } }"
+            REPO = "{owner}/{repo}"
+            FIELDS = " { pageInfo { hasNextPage endCursor } nodes { "
+
+
+            def said(run, owner, name):
+                run("{owner}/{repo}".format(owner=owner, repo=name))
+                run('{"query": "x", "variables": {}}')
+                run(f"{owner}/{name} {{ x }}")
+                return read(REPO, {"a": {"b": 1}})
+
+
+            def listed(run, fields):
+                return run(FIELDS + fields, {})
+            """
+        ),
+        encoding="utf-8",
+    )
+    # a selection handed to a sender as the whole query, as #1836 sent one, is a place the registry builds
+    assert {(p.key, p.way) for p in scan(package, tmp_path)} == {
+        ("shipmill.braces:VIEWER", Way.WRITES),
+        ("shipmill.braces:listed", Way.WRITES),
+    }
+
+
+def test_every_sender_in_src_is_one_the_scan_knows(found: dict[str, frozenset[Way]]) -> None:
+    named = graphql_scan.senders(found_places=found)
+    unknown = {name: key for name, key in named.items() if name not in graphql_scan.SENDERS}
+    assert unknown == {}, f"senders in src the scan doesn't know; add each to SENDERS in graphql_scan.py: {unknown}"
+    assert sorted(graphql_scan.SENDERS - set(named)) == [], "names in SENDERS no sender in src has any more"
+
+
+def test_a_sender_added_to_src_is_found(tmp_path: Path) -> None:
+    package = tmp_path / "shipmill"
+    package.mkdir()
+    (package / "new_sender.py").write_text(
+        textwrap.dedent(
+            """
+            def ask_github(execute, query, variables):
+                return execute(["gh", "api", "graphql", "-f", f"query={query}"])
+
+
+            def relay(execute, query):
+                return ask_github(execute, query, {})
+
+
+            def keyed(query):
+                return len(query)
+            """
+        ),
+        encoding="utf-8",
+    )
+    found = graphql_scan.senders(package, tmp_path)
+    assert found == {"ask_github": "shipmill.new_sender:ask_github", "relay": "shipmill.new_sender:relay"}
+    assert set(found) - graphql_scan.SENDERS == {"ask_github", "relay"}
 
 
 def test_a_query_added_to_src_that_no_entry_builds_fails_by_name(tmp_path: Path) -> None:
