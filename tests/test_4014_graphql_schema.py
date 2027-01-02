@@ -95,6 +95,57 @@ def test_the_validator_reads_mutually_exclusive_leaves_as_github_does(github: Gr
     assert problems(f"{both} ... on Issue {{ state: title }} ... on Issue {{ state }} }} }} }}", github)
 
 
+def test_the_validator_lets_through_only_one_field_under_one_key(github: GraphQLSchema) -> None:
+    """The relaxation above is for one field, asked alike, whose leaf types differ by the parent's
+    type; two different fields under one key, at any depth, are refused as graphql-core refuses them"""
+    both = '{ repository(owner: "o", name: "r") { issueOrPullRequest(number: 1) {'
+    assert problems(f"{both} ... on Issue {{ x: state }} ... on PullRequest {{ x: state }} }} }} }}", github) == []
+    assert problems(f"{both} ... on Issue {{ x: title }} ... on PullRequest {{ x: number }} }} }} }}", github)
+    nested = "... on Issue { m: milestone { n: number } } ... on PullRequest { m: milestone { n: title } }"
+    assert problems(f"{both} {nested} }} }} }}", github)
+
+
+def test_the_scan_finds_a_bare_query_sent_through_a_sender_by_name(tmp_path: Path) -> None:
+    package = tmp_path / "shipmill"
+    package.mkdir()
+    (package / "bare.py").write_text(
+        textwrap.dedent(
+            """
+            from shipmill.forge.intake_runs import graphql_or_unreadable
+
+
+            def viewer(execute):
+                return graphql_or_unreadable(execute, "{ viewer { login } }", {})
+            """
+        ),
+        encoding="utf-8",
+    )
+    # a module holding none of the words query, mutation, subscription or graphql
+    (package / "pieces.py").write_text(
+        textwrap.dedent(
+            """
+            HEAD = "{ viewer { "
+
+
+            def login(run, fields):
+                return run.repository(run, '{ repository(owner: "o", name: "r") { ' + fields + " } }", {})
+
+
+            def named(run, fields):
+                return run(HEAD + fields + " } }", {})
+            """
+        ),
+        encoding="utf-8",
+    )
+    found = {(p.key, p.way) for p in scan(package, tmp_path)}
+    assert {
+        ("shipmill.bare:viewer", Way.WRITES),
+        ("shipmill.pieces:login", Way.WRITES),
+        ("shipmill.pieces:named", Way.WRITES),
+    } <= found
+    assert "shipmill.bare:viewer" in unregistered(p.key for p in scan(package, tmp_path))
+
+
 def test_a_query_added_to_src_that_no_entry_builds_fails_by_name(tmp_path: Path) -> None:
     package = tmp_path / "shipmill" / "forge"
     package.mkdir(parents=True)
