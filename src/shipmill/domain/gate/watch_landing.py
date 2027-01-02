@@ -20,6 +20,7 @@ from shipmill.domain.items import item_rules as rules
 from shipmill.domain.items.item_rules import HOLD_CLOSED, Comment
 from shipmill.domain.items.item_text import GHOST, Ref, fold, ref_of, same_login, trusted
 from shipmill.domain.items.label_registry import READY
+from shipmill.domain.items.stacked import heads_of, stacked_on
 from shipmill.domain.items.window import WindowNow, queued
 from shipmill.domain.reference import ItemRef
 
@@ -338,20 +339,22 @@ def placed(
     queue: Queue | None = None,
     maintainers: answers.Maintainers = None,
     unreviewed: Unreviewed = none_unreviewed,
+    default: str | None = None,
 ) -> Placed:
-    """The one place of each open pull request (number, isDraft, isCrossRepository, labels, headRefOid,
-    assignees, author, depends): UNTRUSTED (with trusted_only, a head in a fork), else waiting on a
-    decision (labelled, no reply, and no trusted comment after its question that no reading covers
-    yet, which a session reads first, S-160-13; its comments are read only then), else VETOED
-    (labelled decided with an unanswered trusted veto, a relayed one naming one of maintainers too,
-    D-103; its comments are read only then), else a draft the bot_login authored (D-67, #914; its
-    author and comments are read only for a draft), free or held while a hold comment names an item
-    still open (states_of) or its question waits too, else nowhere when a person's draft, else
-    waiting on an open item it depends on (S-160-23), else parked with a person (pr_people, #853),
-    else to merge when land is propose and it is labelled shipmill-ready, in the land window's queue
-    or not (S-061-11, #3417), and the merge gate wouldn't read it UNREVIEWED (unreviewed, asked only
-    then, #2857: its merge would be refused, so a session reviews it first), else in that queue, else
-    ready, with its reply's time when its question was answered, from the comments already read (S-122-4)"""
+    """The one place of each open pull request (number, isDraft, isCrossRepository, labels, headRefOid, assignees,
+    author, depends, and baseRefName and headRefName where the read gave them): UNTRUSTED (with trusted_only, a head
+    in a fork), else waiting on a decision (labelled, no reply, and no trusted comment after its question that no
+    reading covers yet, which a session reads first, S-160-13; its comments are read only then), else VETOED
+    (labelled decided with an unanswered trusted veto, a relayed one naming one of maintainers too, D-103; its
+    comments are read only then), else a draft the bot_login authored (D-67, #914; its author and comments are read
+    only for a draft), free or held while a hold comment names an item still open (states_of) or its question waits
+    too, else nowhere when a person's draft, else waiting on an open item it depends on (S-160-23), else parked with
+    a person (pr_people, #853), else to merge when land is propose and it is labelled shipmill-ready, in the land
+    window's queue or not (S-061-11, #3417), and the merge gate wouldn't read it UNREVIEWED (unreviewed, asked only
+    then, #2857: its merge would be refused, so a session reviews it first), save one stacked on another open pull
+    request of the repo (`stacked.stacked_on`, default GitHub's default branch, #4035), which waits on it instead,
+    else in that queue, else ready, with its reply's time when its question was answered, from the comments already
+    read (S-122-4)"""
     untrusted: list[int] = []
     waiting: list[int] = []
     vetoed: list[int] = []
@@ -364,6 +367,7 @@ def placed(
     ready: list[tuple[int, str]] = []
     replied: dict[int, dt.datetime | None] = {}
     linked = depends_holds([p for p in prs if not (trusted_only and p["isCrossRepository"])], repo, states_of)
+    heads = heads_of(((int(p["number"]), p.get("headRefName"), p["isCrossRepository"] is True) for p in prs), default)
     for pr in prs:
         number = int(pr["number"])
         labels = {label["name"] for label in pr["labels"]}
@@ -397,7 +401,11 @@ def placed(
         elif people := pr_people(pr):
             parked.append((number, people))
         elif land == "propose" and READY in labels and not unreviewed(number):
-            to_merge.append(number)  # S-061-11: a person's merge, in the land window's queue or not (#3417)
+            on = stacked_on(number, pr.get("baseRefName"), heads)
+            if on is not None:  # #4035: its merge would land it in that pull request's branch (D-96)
+                waits.append((number, [f"{repo}#{on}"]))
+            else:
+                to_merge.append(number)  # S-061-11: a person's merge, in the land window's queue or not (#3417)
         elif queue is not None and number in queue.entries:
             in_queue.append(number)
         else:

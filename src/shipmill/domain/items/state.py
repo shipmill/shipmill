@@ -85,6 +85,14 @@ class PullRow:
     elsewhere: bool = False
 
 
+@dataclass(frozen=True, slots=True)
+class StackedRow(PullRow):
+    """#4035: the PRS_PARKED WAITS_ON row of a pull request stacked on another open one of its repo, with that
+    one (on), which its facts name nowhere, so a reader adds it to what the pull request waits on"""
+
+    on: tuple[ItemRef, ...] = ()
+
+
 # S-149-8: the row of a goal plan that waits on the maintainer's accept (its PLAN_STATE part PLAN_OPEN
 # or PLAN_OVERDUE, S-094-17), which only the maintainer answers
 PLAN_ROW = "PLAN_OPEN"

@@ -408,6 +408,7 @@ class Unplaced:
 NEXT_STABLE = "the next stable release"
 REVIEW_OUTSIDER = "review what an outsider opened"
 MERGE_READ = "merge it once you have read it"
+MERGE_INTO = "merge it into {base} once you have read it"  # #4035: a base that is not the default branch
 
 
 type Where = Yours | Theirs | Agents | Folded | Unplaced
@@ -595,7 +596,7 @@ class Placing:
         if number in self.asked:
             return self.answer(number)
         if number in self.parked.merge:
-            return Yours(StepAction.MERGE, MERGE_READ)
+            return Yours(StepAction.MERGE, self.merged_into(p))
         if number in people:
             who = people[number]
             if maintainers_merge(p.maintainer, who, [str(f) for f in self.facts.maintainer]):  # D-153
@@ -623,6 +624,13 @@ class Placing:
         if number in named(rows, "AGENT_DRAFT_HELD"):
             return Theirs(On.ITEM)
         return Theirs(On.PERSON) if p.draft else Unplaced()
+
+    def merged_into(self, p: Pull) -> str:
+        """#4035: how to merge a pull request the watch gives the maintainer: naming its base when that is a
+        branch other than the default one, such as a release branch or a closed pull request's, as far as a read
+        says; an open pull request's branch holds it, so the watch never gives it (`stacked.stacked_on`)"""
+        default = self.facts.main.branch if self.facts.base is None else self.facts.base.branch
+        return MERGE_READ if not p.base or p.base == default else MERGE_INTO.format(base=p.base)
 
     def places(self) -> dict[int, Where]:
         """Every open item once, by number"""

@@ -75,7 +75,8 @@ from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import LabelName, Labels
 from shipmill.domain.items.repo_reads import DECIDED_WINDOW, Answer, RepoReads, TagDiff, no_checkout
 from shipmill.domain.items.source import ItemSource, Known, Unread
-from shipmill.domain.items.state import PLAN_ROW, UNREAD, Derivation, PullRow, Triaged, relays_done
+from shipmill.domain.items.stacked import OpenHeads, stacked_on
+from shipmill.domain.items.state import PLAN_ROW, UNREAD, Derivation, PullRow, StackedRow, Triaged, relays_done
 from shipmill.domain.marks import codec, plan_marks, question_family, thread_marks
 from shipmill.domain.marks import verdicts as verdict_marks
 from shipmill.domain.marks.codec import FILED_KIND, READINGS_KIND, CommentRef, Marker, Token
@@ -3735,6 +3736,10 @@ def still_open(refs: Iterable[ItemRef], known: Mapping[ItemRef, ItemFacts]) -> l
     return sorted(r for r in set(refs) if r not in known or hold_state(known[r])[0] not in HOLD_CLOSED)
 
 
+type HeadsOf = Callable[[str], OpenHeads]
+"""#4035: a repo's open pull requests by their head branch, with its default branch, as the reader's listing has
+them (`stacked.listing_heads`), which a pull request's facts don't hold"""
+
 type Unreviewed = Callable[[ItemRef], bool]
 """#2857, D-239: whether the merge gate reads an open pull request UNREVIEWED (an agent's code pull request no
 review record naming a writer covers at its head), as the caller reads it with the gate's own check; None
@@ -3747,6 +3752,7 @@ def pull_row(
     setup: Setup,
     land: str | None = None,
     unreviewed: Unreviewed | None = None,
+    heads: HeadsOf | None = None,
 ) -> PullRow:
     """#2939, S-141-4: an open pull request's waiting row from its facts, as watch_state.py's
     intake rows place it and `status --item` reads the row that names it (walk's pull_row):
@@ -3758,7 +3764,8 @@ def pull_row(
     an item still open, PRS_PARKED WITH_PERSON when a person's item with an assignee, PRS_PARKED
     TO_MERGE under land propose when labelled shipmill-ready and the merge gate wouldn't read it
     UNREVIEWED (``unreviewed``, asked only then, None reading none UNREVIEWED; #2857, D-239: a
-    session reviews it first), else
+    session reviews it first), save PRS_PARKED WAITS_ON on the open pull request of its repo it is stacked
+    on (`stacked.stacked_on` over ``heads``, asked only then, None reading none stacked; #4035, D-96), else
     none. The land window's queue (LAND_QUEUED) is the gate's and waits on nobody, as no row does.
     ``known`` gives the states of the items it waits on; one read without its head reads as no
     draft and no fork"""
@@ -3803,6 +3810,10 @@ def pull_row(
         assigned = {a.casefold() for a in facts.assignees}
         return PullRow("PRS_PARKED WITH_PERSON", maintainers=maintainers_item(labels) and bool(assigned & mine))
     if land == "propose" and READY_LABEL in labels and not (unreviewed is not None and unreviewed(facts.ref)):
+        base = None if facts.pull is None else facts.pull.base
+        on = None if heads is None else stacked_on(facts.number, base, heads(facts.ref.repo))
+        if on is not None:  # its merge would land it in that pull request's branch, as the watch places it
+            return StackedRow("PRS_PARKED WAITS_ON", on=(ItemRef(facts.ref.repo, on),))
         return PullRow("PRS_PARKED TO_MERGE")
     return PullRow(None)
 
@@ -3838,6 +3849,7 @@ class TriageRules:
         retry: dt.timedelta,
         land: str | None = None,
         unreviewed: Unreviewed | None = None,
+        heads: HeadsOf | None = None,
     ) -> None:
         if land is not None and land not in LANDS:
             raise ValueError(f"land must be None or one of {list(LANDS)}, got {land!r}")
@@ -3846,11 +3858,17 @@ class TriageRules:
         self._retry = retry
         self.land = land
         self.unreviewed = unreviewed
+        self.heads = heads
 
     def reviewed_by(self, unreviewed: Unreviewed) -> TriageRules:
         """These rules, a pull request's waiting row reading the merge gate's review through
         ``unreviewed`` (#2857, D-239), as the watch's intake rows read it"""
-        return TriageRules(self.setup, self.reads, self._retry, self.land, unreviewed)
+        return TriageRules(self.setup, self.reads, self._retry, self.land, unreviewed, self.heads)
+
+    def stacked_by(self, heads: HeadsOf) -> TriageRules:
+        """These rules, a pull request's waiting row reading whether it is stacked on another open one through
+        ``heads`` (#4035), as the watch's placing reads the open pull requests' branches"""
+        return TriageRules(self.setup, self.reads, self._retry, self.land, self.unreviewed, heads)
 
     @property
     def retry(self) -> dt.timedelta:
@@ -3935,7 +3953,7 @@ class TriageRules:
         return Triaged(state, note, Holder(held_by(row, roles)), found.row, found.tier)
 
     def pull(self, facts: ItemFacts, known: Mapping[ItemRef, ItemFacts], now: dt.datetime) -> PullRow:
-        return pull_row(facts, known, self.setup, self.land, self.unreviewed)
+        return pull_row(facts, known, self.setup, self.land, self.unreviewed, self.heads)
 
     def start(self, facts: ItemFacts, derivation: Derivation, reader: Reader | None = None) -> dict[str, Any] | None:
         """Spec 161 section 1, S-130-11: an open issue's start record from the facts a reader

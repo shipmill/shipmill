@@ -80,18 +80,21 @@ def parse_time(text: str) -> dt.datetime:
 
 
 # the open pull requests' fields gh pr list reads; assignees: whom a person's one waits on (#853); author:
-# whether a draft is the App's own (D-67, #914)
-PR_FIELDS = "number,isDraft,isCrossRepository,labels,headRefOid,assignees,author"
+# whether a draft is the App's own (D-67, #914); baseRefName and headRefName: whether one is stacked on
+# another open one (#4035)
+PR_FIELDS = "number,isDraft,isCrossRepository,labels,headRefOid,assignees,author,baseRefName,headRefName"
 # and what --known holds of each: those, and what it depends on (S-160-23: listed_prs, triage's pull_depends)
 KNOWN_PR_FIELDS = frozenset({*PR_FIELDS.split(","), "depends"})
+# #4035: the branches, which a --known pull request may lack: a missing base reads as the default branch
+BRANCH_FIELDS = frozenset({"baseRefName", "headRefName"})
 
 
 @dataclass(frozen=True)
 class Known:
     """What shipmill gate's change check read already (--known FILE), so a tier reads none of
     it again (spec 046): GitHub's default branch, whether a shipmill-hold is open (the gate
-    walks only without one, D-15), the open pull requests as `gh pr list --json
-    number,isDraft,isCrossRepository,labels,headRefOid,assignees,author` prints them with what each
+    walks only without one, D-15), the open pull requests as `gh pr list --json` PR_FIELDS prints them
+    (their branches where the change check read them, #4035) with what each
     depends on (listed_prs' `depends`, S-160-23), the open incidents, and
     the newest workflow runs, each with its workflow's file name. base_read (spec 079): whether
     tier 2 runs base_red.py, which the gate says from the default head's check rollup and its
@@ -126,7 +129,7 @@ def known_of(data: object, where: str) -> Known:
             if not isinstance(data[key], list) or not all(isinstance(item, dict) for item in data[key]):
                 raise ValueError(f"{key} must be a list of objects")
         for pr in data["prs"]:
-            if set(pr) != KNOWN_PR_FIELDS:
+            if not KNOWN_PR_FIELDS - BRANCH_FIELDS <= set(pr) <= KNOWN_PR_FIELDS:
                 raise ValueError(f"a pull request needs exactly gh pr list's fields and depends, got {sorted(pr)}")
             if not known_pr(pr):
                 raise ValueError(f"pull request {pr['number']!r} is not as gh pr list prints it")
@@ -159,8 +162,8 @@ def known_of(data: object, where: str) -> Known:
 
 def known_pr(pr: dict[str, Any]) -> bool:
     """Whether a --known pull request's values are gh pr list's: a number, two flags, its
-    labels as objects with a name, its assignees as objects with a login, and its author as
-    one too (null for a deleted account)"""
+    labels as objects with a name, its assignees as objects with a login, its author as
+    one too (null for a deleted account), and its branches, where it has them, names"""
     number = pr["number"]
     author = pr["author"]
     return (
@@ -175,4 +178,5 @@ def known_pr(pr: dict[str, Any]) -> bool:
         and all(isinstance(label, dict) and isinstance(label.get("name"), str) for label in pr["labels"])
         and isinstance(pr["assignees"], list)
         and all(isinstance(a, dict) and isinstance(a.get("login"), str) for a in pr["assignees"])
+        and all(isinstance(pr[key], str) for key in BRANCH_FIELDS if key in pr)
     )

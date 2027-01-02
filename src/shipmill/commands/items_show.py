@@ -26,8 +26,9 @@ from shipmill.domain.items.graph_filter import (
     view_waited_by,
     view_waits,
 )
-from shipmill.domain.items.item_rules import TriageRules, Unreviewed
+from shipmill.domain.items.item_rules import HeadsOf, TriageRules, Unreviewed
 from shipmill.domain.items.source import AS_IS
+from shipmill.domain.items.stacked import OpenHeads, listing_heads
 from shipmill.domain.reference import ItemRef
 from shipmill.forge import goal_reads
 from shipmill.forge.gate_files import added_specs
@@ -159,6 +160,17 @@ def gate_unreviewed(
     return unreviewed
 
 
+def open_heads(listed: Listed) -> HeadsOf:
+    """#4035: a repo's open pull requests by their head branch, from the listing the answer reads (listed), each
+    repo's read once and only when a shipmill-ready pull request under land = "propose" asks it"""
+
+    @functools.cache
+    def heads(repo: str) -> OpenHeads:
+        return listing_heads(listed(repo))
+
+    return heads
+
+
 def read(
     root: Path,
     number: int | str,
@@ -196,6 +208,7 @@ def read(
         rules = found.rules
         if isinstance(rules, TriageRules):  # #2857, D-239: a ready pull request's row reads the gate's review
             rules = rules.reviewed_by(gate_unreviewed(top, found.bot))
+            rules = rules.stacked_by(open_heads(listed))  # #4035: and whether it is stacked on another
         if ref.goal is not None:
             goals = reading.goals_of(top)
             tagged, reviewed = goal_horizons(cache, fresh, goals.run, found.bot)
