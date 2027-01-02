@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.475.0] - 2027-01-02
+
+### Changed
+
+- Spec 009 (`shipmill status`) amends S-009-28 and S-009-53: the text gives what the answer doesn't know, the parts it skipped included, in one closing line with one command that reads it, and an item no read names a condition for says whose step it is, or `nobody named`, in place of "a person has to take it up"; the JSON is unchanged, and the spec is `approved` again until they are built (#4037)
+
+### Fixed
+
+- `items show` names the issues a pull request closes in `detail.facts.closes`, read off the graph's `closes` edges from the root, so it no longer says `[]` beside a `closes` edge; an issue's `closes` is empty, the pull requests that close it being the edges into it. Each triage state now names its own condition in `needs` when no note or walk reason says one (a `NEW` issue waits to be triaged, a `TRIAGED` one says no read names what would move it), in place of the shared "its next step" (#4045)
+
 ## [0.474.1] - 2027-01-02
 
 ### Fixed
@@ -6929,7 +6939,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.474.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.475.0...HEAD
+[0.475.0]: https://github.com/shipmill/shipmill/compare/v0.474.1...v0.475.0
 [0.474.1]: https://github.com/shipmill/shipmill/compare/v0.474.0...v0.474.1
 [0.474.0]: https://github.com/shipmill/shipmill/compare/v0.473.0...v0.474.0
 [0.473.0]: https://github.com/shipmill/shipmill/compare/v0.472.0...v0.473.0
