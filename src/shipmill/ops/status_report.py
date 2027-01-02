@@ -296,6 +296,7 @@ class Facts:
     titles: Mapping[int, str] = field(default_factory=dict)  # the open items' list's
     outsiders: Mapping[int, bool] = field(default_factory=dict)  # #4016: whether an outsider opened each, as it says
     planned: frozenset[int] = frozenset()  # the open items labelled planned: opportunities already accepted
+    labelled_asked: frozenset[int] = frozenset()  # #4032: the open items labelled needs-decision, as the list has them
     unplaced: Mapping[int, Kind] = field(default_factory=dict)  # #3235: the open items no kept read has placed
     here: bool = False  # #3943: whether a gate of the repo keeps its records on this host
     flight: InFlight | None = None  # #3943: the newest in-flight record the gate kept, with the last landed
@@ -481,7 +482,7 @@ class Placing:
         if issue.state == "UNTRUSTED":  # #4027: who wrote it comes first, so no row's command is given for it
             return Yours(StepAction.DO, REVIEW_OUTSIDER)
         if issue.state == issue_origin.AUTHOR_UNKNOWN:
-            return Unplaced()
+            return self.unknown(number)
         if issue.state == "NEEDS_DECISION":
             return self.answer(number)
         found = self.rowed(number)
@@ -493,6 +494,16 @@ class Placing:
         if number in self.offered and not linked:  # no UPGRADE_PENDING row: it was put off (S-014-10)
             return Theirs(On.PERSON_TAKES_UP)
         return self.by_state(issue)
+
+    def unknown(self, number: int) -> Where:
+        """#4032: an issue whose author isn't known, by what doesn't turn on its author: its question, which its
+        label stands for where the App's login isn't known (item_rules.question_open), then a hold; else unplaced"""
+        if number in self.asked or number in self.facts.labelled_asked:
+            return self.answer(number)
+        found = self.fixes.get(number)
+        if found is not None and found[0] == "HOLD":
+            return Yours(StepAction.LIFT_HOLD, found[1])
+        return Unplaced()
 
     def own(self, ref: ItemRef) -> bool:
         return ref.repo.casefold() == self.repo.casefold()

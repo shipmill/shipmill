@@ -1072,6 +1072,7 @@ def read(asked: Asked, root: Path, host: Host | None = None) -> Status | StatusS
             titles={n: i.title for n, i in listed.items()},
             outsiders=outsiders(listed, bot, maintainer, {i.number: i.state for i in found.issues}, found.trusted_only),
             planned=frozenset(n for n, i in listed.items() if PLANNED in i.labels),
+            labelled_asked=frozenset(n for n, i in listed.items() if i.asked),
             unplaced={n: listed[n].kind for n in found.unplaced},
             here=here,
             flight=None if landed is None else landed[0],

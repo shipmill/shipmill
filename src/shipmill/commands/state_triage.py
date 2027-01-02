@@ -330,8 +330,14 @@ For each open issue:
   AUTHOR_UNKNOWN   in `status` and `items show`, where the config names an App whose login
                    this host doesn't know: a Bot's issue whose reading turns on whether
                    that App or an outsider wrote it (D-267). Nobody holds it, and no
-                   session takes it up. A read whose --bot-login is known gives none
-  UPSTREAM         labelled upstream: a report of a fault another repo owns, or a stand-in
+                   session takes it up. A read whose --bot-login is known gives none.
+                   Nor does this read itself: it takes nothing from the config but its
+                   flags, so without --bot-login it doesn't know the config names an App,
+                   and with --trusted-only reads that Bot's issue UNTRUSTED, as any Bot's
+                   of no trusted association that isn't the --bot-login, where `state watch`, `status` and `items
+                   show`, which read [agents] app_id, read it AUTHOR_UNKNOWN (#4032).
+                   Neither hands it to an unattended session
+  UPSTREAM        labelled upstream: a report of a fault another repo owns, or a stand-in
                    for another repo's work, which waits outside (spec 038). Read right
                    after UNTRUSTED, before NEEDS_DECISION, DECIDED, VETOED, and every other state,
                    triaged or not, whatever its holds. Its note is "routed by OWNER/NAME"
