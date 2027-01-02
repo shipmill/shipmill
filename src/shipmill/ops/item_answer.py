@@ -32,7 +32,7 @@ from shipmill.domain.items import graph_build, label, label_registry, readings
 from shipmill.domain.items.command_marks import remark_holds
 from shipmill.domain.items.goal import DirectionReads, DirectionTree, GoalFacts, KeptDirection
 from shipmill.domain.items.goal_state import goal_state
-from shipmill.domain.items.graph import Detail, EdgeType, ItemGraph, Node, Take
+from shipmill.domain.items.graph import Detail, Edge, EdgeType, ItemGraph, Node, Take
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.item import Closed, ItemFacts, TextFacts
 from shipmill.domain.items.item_marks import goal_of
@@ -341,10 +341,13 @@ def stamp(at: dt.datetime) -> str:
     return at.strftime("%Y-%m-%d %H:%M UTC")
 
 
-def facts_record(facts: ItemFacts, bot_login: str | None = None) -> dict[str, object]:
+def facts_record(facts: ItemFacts, edges: Sequence[Edge], bot_login: str | None = None) -> dict[str, object]:
     """An item's facts in `--json`: its references and fields, never a comment's record; its goal
-    what its body's item pair or reading says (S-160-18)"""
+    what its body's item pair or reading says (S-160-18). #4045: `closes` the issues its graph's
+    `closes` edges go to from it, the one source of the relation (an issue closes none; the pull
+    requests that close it are the edges into it)"""
     goal = goal_of(facts, bot_login)
+    closes = [e.dst for e in edges if e.src == facts.ref and e.type is EdgeType.CLOSES]
     return {
         "ref": str(facts.ref),
         "kind": facts.kind.value,
@@ -357,7 +360,7 @@ def facts_record(facts: ItemFacts, bot_login: str | None = None) -> dict[str, ob
         "waits_on": [str(r) for r in facts.waits_on],
         "parent": None if facts.parent is None else str(facts.parent),
         "sub_issues": [str(r) for r in facts.children],  # S-162-16: no `children` key anywhere
-        "closes": [str(r) for r in facts.closes],
+        "closes": [str(r) for r in dict.fromkeys(closes)],
         "labels": [str(n) for n in facts.labels.names],
     }
 
@@ -723,13 +726,14 @@ def built(
     *,
     goal: GoalFacts | None = None,
     goal_take: Callable[[Mapping[ItemRef, Node], Mapping[ItemRef, Node]], tuple[str, Holder | None, str]] | None = None,
-    detail: Callable[[Mapping[ItemRef, Reading]], Detail],
+    detail: Callable[[Mapping[ItemRef, Reading], Sequence[Edge]], Detail],
 ) -> ItemGraph:
     """Spec 162 sections 1 to 4: root's graph from the facts in hand: their readings derived and
     placed through their chains (spec 149), each open issue's start record by the triage rules,
     the edges `graph_build.edges_of` reads off them, and each expanded node's take from
     `start.take`. A goal root's state comes from its first graph's member nodes (S-162-15). The
-    root's detail is built from the same readings, by ref (#3192: one derivation per answer)"""
+    root's detail is built from the same readings, by ref (#3192: one derivation per answer), and
+    the same edges (#4045)"""
     facts = {r: k.facts for r, k in known.items()}
     repo = root.repo
     readings: tuple[Reading, ...] = ()
@@ -845,7 +849,9 @@ def built(
         goal_state, goal_holder, needs = goal_take(plans, projects)
         placed[goal.ref] = (goal_state, goal_holder)
         goal_needs[goal.ref] = needs
-    return graph_build.graph(nodes_facts, edges, root, take_of, as_of=ctx.now, detail=detail(by_ref), placed=placed)
+    return graph_build.graph(
+        nodes_facts, edges, root, take_of, as_of=ctx.now, detail=detail(by_ref, edges), placed=placed
+    )
 
 
 def graph_rounds(
@@ -963,7 +969,7 @@ def answer(
         claim,
     )
 
-    def detail(readings: Mapping[ItemRef, Reading]) -> Detail:
+    def detail(readings: Mapping[ItemRef, Reading], edges: Sequence[Edge]) -> Detail:
         """N's detail from the graph pass's readings (#3192), N's own when it is open"""
         reading = readings.get(ref) if facts.open else None
         walk_error = None
@@ -988,7 +994,7 @@ def answer(
             verdict=None if verdict is None else verdict.record(),
             verdict_error=verdict_error,
             unknown=unknown(facts, bot_login),
-            facts=facts_record(facts, bot_login),
+            facts=facts_record(facts, edges, bot_login),
         )
 
     def build(have: Mapping[ItemRef, Known], missed: Mapping[ItemRef, Unread]) -> ItemGraph:
@@ -1113,6 +1119,6 @@ def goal_graph(
     detail = Detail(by=goal.by, facts=goal)
 
     def build(have: Mapping[ItemRef, Known], missing: Mapping[ItemRef, Unread]) -> ItemGraph:
-        return built(ref, have, missing, ctx, goal=goal, goal_take=state_of, detail=lambda readings: detail)
+        return built(ref, have, missing, ctx, goal=goal, goal_take=state_of, detail=lambda readings, edges: detail)
 
     return graph_rounds(ref, known, unread, ctx, open_age, later, build)
