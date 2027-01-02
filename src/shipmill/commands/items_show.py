@@ -28,7 +28,7 @@ from shipmill.domain.items.graph_filter import (
 )
 from shipmill.domain.items.item_rules import HeadsOf, TriageRules, Unreviewed
 from shipmill.domain.items.source import AS_IS
-from shipmill.domain.items.stacked import Heads, listing_heads
+from shipmill.domain.items.stacked import OpenHeads, listing_heads
 from shipmill.domain.reference import ItemRef
 from shipmill.forge import goal_reads
 from shipmill.forge.gate_files import added_specs
@@ -165,7 +165,7 @@ def open_heads(listed: Listed) -> HeadsOf:
     repo's read once and only when a shipmill-ready pull request under land = "propose" asks it"""
 
     @functools.cache
-    def heads(repo: str) -> Heads:
+    def heads(repo: str) -> OpenHeads:
         return listing_heads(listed(repo))
 
     return heads

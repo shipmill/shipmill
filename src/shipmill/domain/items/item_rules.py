@@ -75,7 +75,7 @@ from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import LabelName, Labels
 from shipmill.domain.items.repo_reads import DECIDED_WINDOW, Answer, RepoReads, TagDiff, no_checkout
 from shipmill.domain.items.source import ItemSource, Known, Unread
-from shipmill.domain.items.stacked import Heads, stacked_on
+from shipmill.domain.items.stacked import OpenHeads, stacked_on
 from shipmill.domain.items.state import PLAN_ROW, UNREAD, Derivation, PullRow, StackedRow, Triaged, relays_done
 from shipmill.domain.marks import codec, plan_marks, question_family, thread_marks
 from shipmill.domain.marks import verdicts as verdict_marks
@@ -3736,7 +3736,7 @@ def still_open(refs: Iterable[ItemRef], known: Mapping[ItemRef, ItemFacts]) -> l
     return sorted(r for r in set(refs) if r not in known or hold_state(known[r])[0] not in HOLD_CLOSED)
 
 
-type HeadsOf = Callable[[str], Heads]
+type HeadsOf = Callable[[str], OpenHeads]
 """#4035: a repo's open pull requests by their head branch, with its default branch, as the reader's listing has
 them (`stacked.listing_heads`), which a pull request's facts don't hold"""
 

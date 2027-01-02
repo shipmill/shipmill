@@ -15,7 +15,7 @@ from shipmill.domain.items.listing import Listing
 
 
 @dataclass(frozen=True, slots=True)
-class Heads:
+class OpenHeads:
     """One repo's open pull requests by their head branch, each branch with the numbers whose head it is,
     ascending; a fork's head is another repo's branch and is never one of them. default is the repo's default
     branch, None where the reader doesn't know it: a pull request based on it merges where it should, whatever
@@ -25,26 +25,26 @@ class Heads:
     branches: Mapping[str, tuple[int, ...]] = field(default_factory=lambda: MappingProxyType({}))
 
 
-NO_HEADS = Heads()
+NO_HEADS = OpenHeads()
 
 
-def heads_of(pulls: Iterable[tuple[int, str | None, bool]], default: str | None = None) -> Heads:
-    """The Heads of a repo's open pull requests, each given as its number, its head branch (None where the read
+def heads_of(pulls: Iterable[tuple[int, str | None, bool]], default: str | None = None) -> OpenHeads:
+    """The OpenHeads of a repo's open pull requests, each given as its number, its head branch (None where the read
     gave none) and whether its head is in a fork"""
     found: dict[str, list[int]] = {}
     for number, branch, fork in pulls:
         if branch and not fork:
             found.setdefault(branch, []).append(number)
-    return Heads(default, MappingProxyType({b: tuple(sorted(ns)) for b, ns in found.items()}))
+    return OpenHeads(default, MappingProxyType({b: tuple(sorted(ns)) for b, ns in found.items()}))
 
 
-def listing_heads(listing: Listing) -> Heads:
-    """The Heads of a kept listing's open pull requests, with the default branch its query read"""
+def listing_heads(listing: Listing) -> OpenHeads:
+    """The OpenHeads of a kept listing's open pull requests, with the default branch its query read"""
     pulls = ((n, item.branch, item.fork) for n, item in listing.items.items() if item.kind is Kind.PULL)
     return heads_of(pulls, None if listing.default is None else listing.default.branch)
 
 
-def stacked_on(number: int, base: str | None, heads: Heads) -> int | None:
+def stacked_on(number: int, base: str | None, heads: OpenHeads) -> int | None:
     """The open pull request pull request number is stacked on: the lowest other one of the same repo whose head
     branch is its base. None when its base is the default branch, no open pull request's head, or unread, which
     reads as the default branch"""
