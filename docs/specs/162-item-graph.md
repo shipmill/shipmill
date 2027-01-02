@@ -1,6 +1,6 @@
 # S-162: Item graph: items show answers with one typed graph of nodes that carry the gate's take and typed edges, and prints only that graph
 
-status: built
+status: approved
 serves: G-15, G-23
 
 ## Problem
@@ -44,6 +44,18 @@ every old output goes, on the condition that the graph covers everything the old
 (section 1 maps each old field to its place), that each node carries its item's labels, and that
 the views of the graph (`--view`, one pure function from graph to graph per question) are a spec
 of their own, spec 163.
+
+Amended by #4046. Read with 0.473.0 on 2027-01-02, the answer also speaks for the gate, and
+badly: on #4014 it said `take: yes, build` while the gate had handed that issue out and would take
+it again only after 17:24 UTC, as `shipmill status` said; over 11 open items `walk`, `reason`,
+`until`, `session` and `take.when` were null on every one, and `walk_error: "not walked by the
+last tick"` stood on every one, where it reads as a fault. What a reader asks about the item is
+missing: no link, no checks or conflicts of a pull request, no outcome of a closed item (#4027,
+completed by #4029, said only `closed`), and `goal` null on #2088, whose newest verdict serves
+G-2. One condition is said up to three times, in `needs`, `because[].clears` and
+`edges[].clears`, and the answer for one busy item was 51 KB. Section 9 makes the answer about the
+item alone and leaves whether and when the gate takes it to `shipmill status` and the gate's
+listing.
 
 ## Behaviour
 
@@ -106,6 +118,10 @@ command (D-201, D-213). Its JSON, `present.json_of` of it, is the contract:
   - `truncated`, true for a node the graph holds without expanding it: its take isn't computed
     and nothing past it is followed (section 2)
   - `unread`, why the read path couldn't read it, or null
+  - Amended by #4046 (section 9): a node carries no `take` and no `needs`; an expanded node
+    carries `ready` and `conditions` read off the take `start.take` gives it, and every node its
+    `url`; `holder` is no longer placed through `model.chain` but worked out from the node's
+    conditions (the `who` of the first in S-094-5's order, else the holder its state names)
 - **`edges`** is a list of `model.Edge`, typed and directed, each `src`, `dst`, `type`, `clears`
   and `cycle`, in the order of `model.EdgeType`, then `src`, then `dst`. `src` waits on, is part
   of, or closes `dst`. The fields are `src` and `dst`, the `links` table's names (spec 158), since
@@ -116,6 +132,9 @@ command (D-201, D-213). Its JSON, `present.json_of` of it, is the contract:
   spec 161's `model.ItemAnswer` and `model.GoalAnswer`: `own`, `step`, `walk`, `reason`, `until`, `session`,
   `walk_error`, `tier`, `verdict`, `verdict_error`, `unknown` and `facts` for an issue or a pull
   request; `by` and `facts` for a goal
+- Amended by #4046 (section 9): an edge carries no `clears`; `detail` carries no `walk`,
+  `reason`, `until`, `session`, `walk_error` or `tier`, and `detail.facts` no `goal`, and it
+  gains `goals`, `pull` and `closed`
 
 **Where each old field went.** The maintainer dropped spec 161's answer on the condition that the
 graph covers everything it answered. Each field of `model.ItemAnswer`, `model.GoalAnswer`, their
@@ -243,6 +262,11 @@ or `none`), `when` (the time it changes on its own, or null) and `because`, a li
 `model.Holder`). `unknown` reads as no: the gate takes nothing whose take is unknown. `because`
 is empty for `yes` and holds at least one entry otherwise.
 
+Amended by #4046 (section 9): `start.take` stays as this section gives it, and `claim N --build`
+reads it as before (D-217), but no node of `items show`'s answer carries it: the answer shows a
+node's `ready` and `conditions`, read off its take, and whether and when the gate takes an item is
+`shipmill status`'s and the gate's listing's.
+
 `take` is a rule, not a walk. It is computed by `start.take` alone, for an issue, a pull request
 and a goal, from the node's derived reading, its start record, its stored verdict, the gate's
 hands, the open blocking edges out of it and the states of the nodes its clauses name. No other
@@ -259,6 +283,10 @@ D-207's gives one naming them all.
 node; `elsewhere` for another repo's item, as `start.holder_of` compares them; `nobody` for an
 `unread` entry, whose item has no holder; otherwise the `start.Held` holder read as a `model.Holder`
 (`maintainer`, `agent`, `nobody`).
+
+Amended by #4046 (section 9): "the holder of that item's node" is that node's holder as section
+9 works it out from its conditions, not its placement by `model.chain`; `items show` passes those
+holders to `start.take`.
 
 **An issue**, the first row that matches, in this order:
 
@@ -331,6 +359,9 @@ node's take and `needs` whole while it may drop the nodes they name.
 So "what does #3114 need" and "what clears its edge to #3113" read the same text, from
 `start.take`.
 
+Amended by #4046 (section 9): the fact is said once, as a condition of the node; `needs` and an
+edge's `clears` go, and the condition's `on` names the node at the other end of the edge.
+
 ### 5. Output: the graph alone, as JSON or text
 
 `items show N` and `items show G-n` print the whole graph, and nothing else, in one of two generic
@@ -358,6 +389,10 @@ formats that print any `model.ItemGraph`:
   `(unread: <why>)` when they apply, then its title. A node that appears twice in one tree prints its line again
   with `(seen)` and nothing under it
 - **The root's line** is its ref, kind, state, holder, `take=<answer>/<action>` and title
+- Amended by #4046 (section 9): `ready=yes`, `ready=no` or `ready=-` where a line printed
+  `take=<answer>/<action>` or `take=-`; a tree line prints no `clears` and no `needs=`; the root's
+  take and `because` lines give way to its link, condition, pull request, closed and `serves`
+  lines
 
 The rest:
 
@@ -441,6 +476,155 @@ views, builds after part 2. No part needs a hold of its own.
    types of section 6 deleted, every reader switched, spec 161's amended tests moved, and the
    measurement. S-162-9 to S-162-23
 
+### 9. Amended by #4046: the answer is about the item, and the gate's queue stays in status
+
+Adds: D-268, `ItemCondition`, `Node.ready`, `Node.conditions`, `Node.url`, `Detail.goals`, `Detail.pull`, `Detail.closed`, `PullShown`, `ClosedShown`
+
+The maintainer asked on #4046 that `shipmill items show N` say what state one item is in, and
+leave whether the gate takes it, what its last walk did and when it looks again to the gate's
+queue, which `shipmill status` and the gate's listing (`shipmill gate <owner/name> --dry-run
+--walk`) show, and which #4040 joins to the state given here. This section changes
+`src/shipmill/commands/items_show.py`, `src/shipmill/ops/item_answer.py`,
+`src/shipmill/domain/items/graph.py`, `src/shipmill/views/items_show.py` and
+`src/shipmill/ops/claim.py`, and departs from D-213 and D-214 where they make a node's take, its
+`needs`, an edge's `clears` and the root's walk reading part of the answer, and from spec 149's
+placement for `items show`'s holder, as D-268 records. The graph, its edges, its walks and its
+two formats stay as sections 1, 2 and 5 give them; `start.take` and `start.holds` in
+`src/shipmill/domain/gate/start.py` stay as section 3 gives them.
+
+**No gate record.** `items show` builds its graph with an empty gate record (`GateRecord()` of
+`src/shipmill/domain/items/walk.py`: no tick, no walk reading, no hand) in place of the gate's
+own files that `store.gate_records.gate_record` reads (`tick.json`, `handed.json`), so no field of
+the answer comes from the gate's tick, its walk readings or its hands. Each open node's own
+holder, `detail.own` for the root, is then the holder its state names (`walk.waiting_holder`), as
+for an item the tick didn't walk, and no take `start.take` gives it has a `hand` entry. The same cache rows and clock give the same
+answer, byte for byte, whatever the gate's files hold or whether a gate runs on the host.
+
+**Conditions, each said once.** A node of the answer carries no `take` and no `needs`, and an
+edge no `clears`. An expanded node carries `ready` and `conditions` instead, read off the
+`model.Take` that `start.take` gives it, the one place that computes it (section 3):
+
+- `conditions` is a list of `ItemCondition`, a new type of `src/shipmill/domain/items/graph.py`
+  beside `Node` (named apart from `holder.Condition` of `src/shipmill/domain/items/holder.py`,
+  the status picture's condition, which this spec leaves as it is), one per entry of the take's
+  `because`, in its order,
+  each with `missing` (the entry's `clears`), `on` (the entry's `on`, an item's ref or null) and
+  `who` (the entry's `who`). The clauses of the gate's queue give none: `hand`, `claim`, `wip`,
+  `questions` and `window` say whether and when the gate takes the item, not what the item
+  lacks, and `shipmill status` and the gate's listing name them. A closed node has no condition.
+  No two conditions of a node are equal
+- A condition is a fact, such as `the maintainer's acceptance` or `shipmill/shipmill#3113
+  closing`, with no command in it: `start.take` words every `clears` so, and where a row named a
+  run (a pull request with no stored verdict, whose clears was the gate's run of `pr_gate.py` at
+  its head) it names the fact that run would give (`a merge verdict at <sha7>`). A state entry's
+  clears read from a state note that holds a command names the state table's fact for that state
+  (spec 127) in its place
+- `ready` is true when the node is open, its take's answer is not `unknown`, and it has no
+  condition; false otherwise. It takes the place of `take` as a property of the item: an issue
+  the gate has handed, one held by `[agents] wip` or `questions` alone, and a pull request the
+  land window holds alone read `ready` true
+- a truncated node has `ready` null and no conditions, as it had `take` null and no `needs`
+
+**Whose move it is, worked out from the conditions (#4045 part 2).** A node's `holder` is never
+set beside its conditions: it is the `who` of its first condition in S-094-5's order (`attention`,
+`maintainer`, `agent`, `people`, `elsewhere`, `postponed`, `nobody`), and with no condition the
+holder its state names (`walk.waiting_holder`: for an issue triage's `held_by` of its state, for a
+pull request spec 141 section 1's row table). A closed node's holder is null. So a pull request
+whose head isn't judged yet, whose one condition is `a merge verdict at <sha7>` with `who`
+`agent`, reads `holder` `agent`, where the chain placed it on `nobody` (#4038, and a pull
+request of another repo, on 2027-01-02). The order, not the list order of `because`, picks the condition: `because` follows
+the start predicate's clause order (a blocker before a spec hold before a veto), which says in
+what order the rules are read, not who can move the item first, and S-094-5's order is the one
+`model.chain` already ranks by (`nobody` last, S-149-3), so an item waiting on a blocker nobody
+holds and on the maintainer's answer reads `maintainer`, as the chain reads it today.
+
+A condition's `who` for an item of the node's own repo (section 3's rule) is that item's node's
+`holder` by this same rule, so a waiter reads its blocker's holder as the chain read it: the
+holders are worked out from the ends of the blocking edges inward, and where a blocking edge
+carries `cycle` true, its `dst`'s holder for that `who` is the holder its state names. `items
+show` no longer calls `model.chain`, and D-268 amends D-245 so that `items show` and the gate's
+listing name the same `waits_on` (D-245's one rule stands) but not always the same holder, and
+`items show` no chain; the gate's listing and the tick's items keep placing their
+records by it (spec 149), and their holder may differ from the answer's where a condition's `who`
+ranks above the chain's placement. `start.take` takes these holders as its `holders` argument, so
+the take `claim N --build` prints names the same `who`.
+
+**What it is.** Every node carries `url`, the item's page on GitHub
+(`https://github.com/<owner>/<name>/issues/<N>` for an issue, `/pull/<N>` for a pull request),
+null for a goal; with its ref, `kind`, `title` and `open` it says what the item is.
+
+**The root's own facts.** `detail` carries no `walk`, `reason`, `until`, `session`, `walk_error`
+or `tier`, and `detail.facts` no `goal`. It keeps `own`, `step`, `verdict`, `verdict_error`,
+`unknown`, `by` and `facts`, and gains three fields, each read from the facts in hand, with no
+GitHub read beyond what spec 158, D-211 and D-217 make:
+
+- `goals`: the goals the item serves, as far as a read says, each `G-n` once in this order: those
+  its body names (its `item serves=` pair, or the `read serves=` reading bound to a person's body,
+  all of them where `item_marks.goal_of` took the first), those its newest trusted triage verdict
+  serves (`verdicts.read`, as the merge gate's `gate_plan.verdict_goals` and `shipmill status`
+  read them, #3992), and for a pull request those its plan's `Serves:` line names
+  (`PullFacts.serves`). It is an empty list when a read names no goal (a verdict of a bug fix),
+  and null when no read says: no serves pair or reading, no verdict and no plan line
+- `pull`: for a pull request root, `PullShown`: `checks`, its head's check rollup word
+  (`SUCCESS`, `FAILURE`, `PENDING`, `ERROR` or `EXPECTED`), null when its head has no checks;
+  `conflicts`, true when its merge state is `DIRTY`, null when `UNKNOWN`, false otherwise;
+  `draft`; and `head_reviewed`, from the verdict `pr_gate.py` stored at its head (spec 159): false
+  when that verdict reads `UNREVIEWED`, true when it reads any other word, null when none is
+  stored at the head or it couldn't be read. Null for an issue and a goal
+- `closed`: for a closed root, `ClosedShown`: `outcome`, `merged` for a merged pull request,
+  `completed` for an issue closed as completed, `declined` for an issue closed as not planned or
+  as a duplicate and for a pull request closed unmerged, null when the read gave no close reason;
+  `at`, when it closed (its `closed_at`, else its close event's time); and `by`, the pull request
+  whose close event closed an issue (`CloseEvent.pull`, as `owner/name#P`), null for a close by
+  hand or by a commit and for a pull request. Null while the root is open
+
+`step` stays: it is read from the item's own newest hand-off pair (`step_of`), which is written on
+the item, so it is a fact of the item and no gate record.
+
+**The default answer.** `items show N` with no `--view` prints the `item` view, the root and its
+direct links in both directions (spec 163 section 1 as amended by #4046); the whole graph is
+`--view tree`. `--view take` goes.
+
+**Text.** The root's line is its ref, kind, state, holder, `ready=yes` or `ready=no` and title;
+then a `link:` line with its `url`; then one line per condition, `  <missing>; on <ref>; who
+<who>` (`on` left out when null); for a pull request root a `pull:` line, `checks=<word|none>
+conflicts=<yes|no|unknown> draft=<yes|no> reviewed=<yes|no|unknown>`; for a closed root a
+`closed:` line, `<outcome> <at>` and `by <ref>` when set; and a `serves:` line, the goals joined by
+`, `, `none` for an empty list and `unknown` for null. A tree line prints `ready=yes`, `ready=no`
+or `ready=-` where it printed the take, and no `clears` or `needs=`. The rest of section 5
+stands.
+
+**The gate and `claim --build` keep the take.** The gate's walk reads `start.holds` as before
+(spec 130, D-186), and `claim N --build` reads the root's take from `start.take` as before
+(spec 161 section 10, D-217): `src/shipmill/ops/item_answer.py` returns the root's `model.Take`
+beside the graph, computed with the claim, the limits and the live reads `claim` passes today,
+and `src/shipmill/ops/claim.py` reads that take rather than a node's. `claim`'s outcome, exit
+code and printed take (S-161-37) are unchanged; no field of `items show`'s answer is read by it.
+
+**Every reader switches in the same pull request** (section 6's rule), so no plugin release
+names a field or view its pinned CLI lacks:
+
+- `skills/github-ship-watch/references/item-status.md`: the row "Will the gate take it, and if
+  not, why" names `shipmill status <owner/name>` and `shipmill gate <owner/name> --dry-run
+  --walk`, and a row "Is it ready, and if not, what it lacks" names `items show N`; the `tree`
+  view is named as `--view tree`, the whole graph, and `items show N` as the item and its direct
+  links
+- `skills/github-pr-triage/references/landing.md`: the sentence that names a conflicting pull
+  request's hand by `detail.walk`, `detail.session` and `detail.until` names the gate's listing
+  (`shipmill gate <owner/name> --dry-run --walk`) and `shipmill status` for the hand and its time
+- `skills/github-issue-triage/SKILL.md` and `references/spec-gate.md`, where `claim N --build`
+  prints the root's take, stay: that take is `claim`'s own output, not `items show`'s
+- `skills/github-issue-triage/references/comments.md`'s hand-off pair still reads `detail.step`
+- `docs/gate-walk.md`'s row for `shipmill items show N`, `docs/state-model.md`'s lines that say
+  `items show` prints the clause that holds an item, `docs/domain-inventory.md` and
+  `docs/foundation.md` name `ready` and `conditions` where they named `take`, `take.because` or
+  `needs`, and the gate's listing and `shipmill status` for the clause that holds a hand
+
+**Release.** The build's changelog fragment has a `### Breaking` entry: `take`, `needs`, an
+edge's `clears`, `detail.walk`, `detail.reason`, `detail.until`, `detail.session`,
+`detail.walk_error`, `detail.tier`, `detail.facts.goal` and `--view take` go with no compatibility
+period, as section 6's did.
+
 ## Acceptance criteria
 
 - S-162-1: `model.EdgeType` has exactly `waits_on`, `stack`, `spec`, `hold`, `revert`, `veto`,
@@ -451,6 +635,8 @@ views, builds after part 2. No part needs a hold of its own.
   order, edges not in `EdgeType` order, then `src`, then `dst`, a truncated node with a take and
   an expanded node with none;
   `present.json_of` of it prints `nodes` keyed by each ref's text
+  - Amended by #4046 (section 9): in place of the take, it refuses a truncated node whose
+    `ready` is not null or that has a condition, and an expanded node whose `ready` is null
 - S-162-3: on a fixture repo, `item_graph.edges_of` gives one edge per source row of section 1's
   table, of that row's type and direction: a blocked-by relation, an `item depends=` pair, an App
   `waits-on` comment and a trusted comment hold each `waits_on`, and so does a start record's
@@ -504,12 +690,14 @@ views, builds after part 2. No part needs a hold of its own.
 - S-162-12: an IN_PROGRESS issue whose state note is `#3107:open` gets one `state` entry `on`
   #3107 with `clears` `shipmill/shipmill#3107 merging`, and a non-candidate whose note is `#3104:merged(part)` gets
   no entry whose `clears` names #3104 (#3119's case in the take; `Placement.clears` stays #3119's)
-- S-162-13: on every fixture of S-162-10 and S-162-11 and on the graphs of S-162-5, each node's
+- S-162-13: dropped in #4046, see S-162-27. Was: on every fixture of S-162-10 and S-162-11 and on the graphs of S-162-5, each node's
   `needs` equals the `clears` of its take's `because` entries in order; each entry with `on` names
   a node joined to it by exactly one edge carrying that `clears`, of section 4's type; and no
   other edge carries a `clears`
 - S-162-14: a node's `take.when` is the earliest of its answer-by, veto window close, hand retry,
   walk reading's `until` and land window opening, null with none, on one fixture per source
+  - Amended by #4046 (section 9): of the take `start.take` gives, which `claim N --build` reads;
+    no node of `items show`'s answer carries it
 - S-162-15: a goal's take is `no`, `none` and one `goal` entry with `model.goal_state`'s needs and
   holder, `model.goal_state` reading its open plans and its open `project` members from the
   graph's nodes; on spec 161's S-161-29 fixtures it gives the same state and holder as before
@@ -524,6 +712,11 @@ views, builds after part 2. No part needs a hold of its own.
     `cache`; a cache that opened read-only is said on stderr as
     `shipmill: items show: cache: read-only: <why>` and the answer still prints
   - Amended by spec 169 (S-169-16): the JSON starts with `ok` and `command`, the keys every moved command's result has
+  - Amended by #4046 (section 9): no node has a `take` or `needs` key and no edge a `clears`
+    key; `detail` has no `walk`, `reason`, `until`, `session`, `walk_error` or `tier` key and has
+    `goals`, `pull` and `closed`; `detail.facts` has no `goal` key (S-162-26); the ban on a
+    `conditions` key is lifted for a node's own `conditions`, the list of `ItemCondition` section
+    9 adds; spec 161's top-level `conditions` field stays gone, and the other keys stay banned
 - S-162-17: `items show N` and `items show G-n` print `present.json_of` of the whole graph with
   `--json` and `present.graph_text` of it with `--text`; with neither, stdout picks as S-161-22
   says; `--json` with `--text` exits 2; `-v` is refused as an unknown argument
@@ -541,6 +734,9 @@ views, builds after part 2. No part needs a hold of its own.
   cache or the clock; and a test finds section 4's invariants on every graph of the fixtures
   - Amended in #3177 (D-216): no `cache` line; on a root line and a tree line a closed node's state and holder
     read `closed`, and a pull request's null state is left out (no `none`)
+  - Amended by #4046 (section 9): the take line and the `because` lines give way to the lines
+    S-162-32 names, and `take=<answer>/<action>` and `take=-` to `ready=yes`, `ready=no` and
+    `ready=-`; a tree line carries no edge `clears` and no `needs=`
 - S-162-19: on spec 161's fixtures, each row of section 1's table holds: the old field's value
   then is what the graph carries at that row's place now, but for the differences this spec makes
   on purpose, each checked by its own criterion instead (`needs` from the take where the chain
@@ -550,6 +746,12 @@ views, builds after part 2. No part needs a hold of its own.
   `because`, `conditions` against the `dst` of the root's blocking edges and its direct members over `part_of` (one `part_of` edge into the root), each open or unread, `blocks` against the
   blocking edges' `src`, `step` against `detail.step`, a goal's `plans` and `projects` against its
   members and their `project` label, and the rest)
+  - Amended by #4046 (section 9): the rows whose place section 9 removes (`needs`, `due`,
+    `start.candidate`, `start.holds`, `walk`, `reason`, `until`, `session`, `walk_error`, `tier`)
+    are no longer checked against the answer; `start.holds` and `due` are checked against the
+    take `start.take` gives, which `claim N --build` reads; `holder` is checked by S-162-35, not
+    against `model.chain`'s placement, and the `chain`, `root`, `clears` row no longer holds for
+    the answer
 - S-162-20: `model.ItemAnswer`, `model.GoalAnswer`, `model.KeptOpen`, `model.ItemLine`,
   `model.StartAnswer`, `views.ITEM`, `views.LINE`, `views.GOAL`, `items_show.conditions_of`,
   `items_show.children_of`, `items_show.line_of`, `items_show.start_answer`,
@@ -564,6 +766,11 @@ views, builds after part 2. No part needs a hold of its own.
   line that read `start.holds` before a build reads the root's `take`, a check run's "Still open"
   lines and the VERIFY_DUE row read the `dst` of the root's blocking edges and its direct members over `part_of` (one `part_of` edge into the root), each open or unread, a hand-off's step reads `detail.step` and its `waits=` items the blocking edges into the
   root, and the landing reference reads `detail`
+  - Amended by #4046 (section 9): the landing reference reads the hand of a conflicting pull
+    request from the gate's listing and `shipmill status`, not from `detail` (S-162-33); a file or
+    line may name a node's `conditions` (and its `ready`) in `items show`'s answer, as section 9
+    adds them, while spec 161's top-level `conditions` field stays unnamed; a check run's "Still
+    open" lines and the VERIFY_DUE row still read the blocking edges and direct members
 - S-162-22: each criterion section 6 lists in spec 161 carries an `Amended by spec 162 (D-213)`
   line naming the criterion that replaces it, its old text kept, and `shipmill script specs
   coverage` passes
@@ -576,12 +783,86 @@ views, builds after part 2. No part needs a hold of its own.
   expanded and a truncated node alike, empty for a goal and an unread node; a goal's graph whose
   plan has two sub-issues, one labelled `project`, carries both as members and `project` in the
   one's `labels` alone
+- S-162-25: `items show N --json`, for an open issue and for an open pull request, prints the
+  same bytes when the gate's folder holds a `tick.json` that walked N (a HANDED reading with a
+  session, a reason and an `until`) and a `handed.json` that handed N within the retry as when it
+  holds neither file; `src/shipmill/commands/items_show.py` no longer imports
+  `store.gate_records.gate_record`; on that fixture the root's `detail.own` is the holder its
+  state names, and its answer names no session, no hand and no retry time
+- S-162-26: `items show N --json` and `items show G-n --json`, with each `--view`, print no key
+  named `take`, `needs`, `walk`, `walk_error`, `reason`, `until`, `session` or `tier` at any depth
+  (a node's title or a condition's text is a value, not a key), no edge with a `clears` key and no
+  `detail.facts.goal`; each node has `url`, `ready` and `conditions`, and `detail` has `goals`,
+  `pull` and `closed`
+- S-162-27: on every fixture of S-162-10 and S-162-11, the root's `conditions` are its take's
+  `because` entries, in order, less those whose clause is `hand`, `claim`, `wip`, `questions` or
+  `window`, each with `missing` the entry's `clears`, `on` its `on` and `who` its `who`; a closed
+  root has none; no two conditions of a node are equal; and on the graphs of S-162-5 and of the
+  #3114 fixture each condition's `missing` text occurs once in the answer's `--json`, as that
+  condition's value
+- S-162-28: on every fixture of S-162-10, S-162-11 and S-162-15, no condition's `missing`
+  contains a backtick, `shipmill `, `uvx `, `gh ` or `pr_gate.py`; a pull request with no stored
+  verdict at its head has the condition `a merge verdict at <sha7>`, `who` `agent`
+- S-162-29: an expanded node's `ready` is true exactly when it is open, its take's answer is not
+  `unknown` and it has no condition: an issue a `handed.json` hands with no other hold (the #4014
+  case), an issue held by `[agents] wip` alone and a `READY` pull request held by the land window
+  alone each read `ready` true with no condition; an issue held by a blocker, a closed issue and
+  an issue with an unread relation read false; a truncated node's `ready` is null and its
+  `conditions` empty
+- S-162-30: for open pull request roots, `detail.pull` gives `checks` as the head's rollup word
+  (`SUCCESS`, `FAILURE`, `PENDING`) and null for a head with no checks; `conflicts` true for merge
+  state `DIRTY`, false for `CLEAN` and `BLOCKED`, null for `UNKNOWN`; `draft` as the pull request
+  is; and `head_reviewed` false for a stored verdict `UNREVIEWED` at its head, true for a stored
+  `READY` at its head, null with no verdict stored at its head; `detail.pull` is null for an
+  issue and a goal
+- S-162-31: `detail.closed` is, for a merged pull request, `outcome` `merged`, `at` its
+  `closed_at` and `by` null; for an issue closed as completed by pull request P, `completed`, its
+  `closed_at` and `owner/name#P`; for an issue closed as completed by hand, `completed` and `by`
+  null; for an issue closed as not planned and for a pull request closed unmerged, `declined` and
+  `by` null; and null for an open item; `detail.goals` is `["G-2"]` for an issue whose newest
+  trusted verdict serves G-2 and whose body names no goal (the #2088 case), the union in order for
+  one whose body pair names G-1 and whose verdict serves G-2, a pull request's `Serves:` goals for
+  a pull request, `[]` for an issue whose newest verdict names no goal, and null for an issue
+  with no serves pair or reading and no verdict
+- S-162-32: `present.graph_text` of an issue root prints its root line with `ready=yes` or
+  `ready=no` and no `take=`, a `link:` line with its url, one line per condition and a `serves:`
+  line (`unknown` for null goals); of an open pull request root also a `pull:` line with
+  `checks=`, `conflicts=`, `draft=` and `reviewed=`; of a closed issue root a `closed:` line with
+  its outcome, time and `by #P`; no tree line carries `take=`, `needs=` or an edge's clears
+- S-162-33: no file under `skills/` and no line of `docs/flow.md`, `docs/foundation.md`,
+  `docs/gate-walk.md`, `docs/state-model.md` or `docs/domain-inventory.md` names `--view take`,
+  or in a sentence that names `items show` a `take`, `take.because`, `take.when`, `needs`,
+  `detail.walk`, `detail.reason`, `detail.until`, `detail.session`, `detail.walk_error` or
+  `detail.tier` of its answer (a sentence naming `claim N --build`'s take is none);
+  `skills/github-ship-watch/references/item-status.md` names `shipmill status` and `gate
+  <owner/name> --dry-run --walk` for whether the gate takes an item, and
+  `skills/github-issue-triage/references/comments.md` still names `detail.step`
+- S-162-34: `claim N --build` on the fixtures of S-161-37 gives the same outcome and exit code as
+  before this amendment, and the same printed take but for a `because` entry's `who`, which is
+  the holder S-162-35's rule gives the item it is on, reading the root's take that
+  `src/shipmill/ops/item_answer.py` returns beside the graph, and `Node` has no `take` field;
+  the gate's walk hands the same rows on the fixtures of spec 130's tests, `start.holds`
+  unchanged
+- S-162-35: over a fixture per issue state of the state table (spec 127) and per pull request
+  watch row, each open with no condition and again with each kind of condition `start.take`
+  gives (blocker, stack, spec, hold, revert, veto, sub-issue, in-progress pull request, unread,
+  question, verdict, ci, refusal, goal), and over conditions with two or more `who`s in each
+  order, every expanded node's `holder` in `items show N --json` equals the `who` of its first
+  condition in the order `attention`, `maintainer`, `agent`, `people`, `elsewhere`, `postponed`,
+  `nobody`, and with no condition the holder `walk.waiting_holder` gives its state; a closed
+  node's is null; an open pull request with no stored verdict at its head and no other condition
+  reads `holder` `agent`; a waiter's blocker condition's `who` equals the blocker node's `holder`,
+  on a chain of three and on a cycle of two; `src/shipmill/ops/item_answer.py` calls no
+  `model.chain`
 
 ## Out of scope
 
 - `model.chain` and the gate's walk reading the graph's edges: `holder` stays spec 149's
   placement, and the walk keeps its own links (S-149-3). The planned gate-from-cache spec builds
   one graph per repo per tick and may move the chain onto it
+  - Amended by #4046 (section 9): `items show`'s `holder` is no longer spec 149's placement but
+    worked out from each node's conditions; the gate's walk, its listing and the tick's items keep
+    `model.chain` and spec 149's placement
 - The gate taking or refusing an item by `take`: the walk's tiers decide as before, and `take`
   says what they would decide from the cache's facts. Whether the walk reads `take` is the
   gate-from-cache spec's
@@ -593,6 +874,11 @@ views, builds after part 2. No part needs a hold of its own.
 - `items list` and any listing command (D-205)
 - The views of the graph and `--view`, each a pure function from graph to graph that the two
   formats print: spec 163
+- Amended by #4046: whether and when the gate takes an item, its hand, the hand's retry and the
+  running session: `shipmill status` and the gate's listing (`shipmill gate <owner/name>
+  --dry-run --walk`), which #4040 joins to the state this answer gives; a new read of GitHub for
+  the answer's pull request or closed facts: each comes from the facts in hand or the stored
+  verdict
 
 ## Decisions relied on
 
@@ -609,11 +895,17 @@ views, builds after part 2. No part needs a hold of its own.
 - D-207
 - D-211
 - D-213
+- D-214
+- D-216
+- D-217
+- D-245 (as D-268 amends it for `items show`'s holder)
+- D-268
 
 ## Issues
 
 - shipmill/shipmill#3120: S-162-1, S-162-2, S-162-3, S-162-4, S-162-5, S-162-6, S-162-7, S-162-8, S-162-24
 - shipmill/shipmill#3121: S-162-9, S-162-10, S-162-11, S-162-12, S-162-13, S-162-14, S-162-15, S-162-16, S-162-17, S-162-18, S-162-19, S-162-20, S-162-21, S-162-22, S-162-23
+- shipmill/shipmill#4046: S-162-25, S-162-26, S-162-27, S-162-28, S-162-29, S-162-30, S-162-31, S-162-32, S-162-33, S-162-34, S-162-35
 
 ## Verification
 
