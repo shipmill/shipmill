@@ -1058,6 +1058,21 @@ def test_s158_31_a_row_of_another_extraction_version_is_read_again(tmp_path: Pat
     later.close()
 
 
+def test_s158_31_a_row_extracted_before_the_close_event_was_read_is_read_again(
+    tmp_path: Path, forge: Forge, clock: Clock
+) -> None:
+    """proves: S-158-31 (#4078): a row extracted at 5, before the item cache's read filled an issue's
+    close event (#4076), is read again, not served with no close"""
+    folder = tmp_path / "shipmill"
+    forge.put(issue(1))
+    with_login(folder, forge, clock, None, extraction=5).read([ref(1)], max_age=DAY)
+    assert forge.item_reads == [ref(1)]
+    now = with_login(folder, forge, clock, None)
+    now.read([ref(1)], max_age=DAY)
+    assert forge.item_reads == [ref(1), ref(1)]
+    now.close()
+
+
 def outsider_node() -> dict[str, object]:
     """An issue an outsider opened, its body pasted from one of shipmill's own, the agent marker
     and an `item depends=#5` pair included, as the triage read reads it"""
