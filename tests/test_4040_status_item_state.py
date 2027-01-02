@@ -16,7 +16,7 @@ from shipmill.commands import status
 from shipmill.commands.item_read import ReadSettings, kept_rules
 from shipmill.domain.author import Association, Author
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.gate.kept_report import Kept, KeptReport, Open
+from shipmill.domain.gate.kept_report import Kept, KeptReport, KeptWalk, Open
 from shipmill.domain.gate.status_report import Report, StepAction, UnplacedItems
 from shipmill.domain.gate.status_schema import DEFS, schema
 from shipmill.domain.gate.taken_again import Again, AgainOn
@@ -227,6 +227,16 @@ def test_s009_66_an_item_linked_to_a_row_the_cache_lacks_is_left_to_the_walk(cac
     del known[ref(PULLED)]
     found = status_items.readings(known, GateRecord(), NOW, rules(), REPO, BOT)
     assert set(found) == {TRIAGED, ANSWERED}
+
+
+def test_s009_66_a_question_a_later_walk_still_names_stays_the_walks(cache: Cache) -> None:
+    """The walk's tier 4, after the cache's facts were read, still names #13 asked: its placement is the newer one,
+    though it gives the state triage's older reading gave"""
+    asked = made("NEEDS_DECISION", REPO, f"#{ANSWERED}", "answer it", named=(ANSWERED,))
+    walk = KeptWalk(NOW + HOUR, (4,), (asked,))
+    listing = dataclasses.replace(LISTED, at=NOW + 2 * HOUR)
+    found = placed(together(REPO, Kept(BEFORE, walk=walk, open=listing), cached=cached(cache)))
+    assert where(found)[ANSWERED] == "you answer"
 
 
 @pytest.mark.usefixtures("tmp_checkout")  # the plan item's body is filed as `shipmill gh issue create` sends it

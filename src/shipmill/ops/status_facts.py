@@ -364,14 +364,19 @@ def placed_issues(
     return put(put(rows, {ISSUES}, [*acted, *unsplit]), {HELD_ISSUES}, held), found
 
 
+def asked_in(walked: Sequence[WatchRow]) -> dict[int, str]:
+    """The state a walk's tier 4 read each question it names in: one it hands, says waits, or vetoed"""
+    found = decided_in(walked) | dict.fromkeys(named(walked, NEEDS_DECISION), NEEDS_DECISION)
+    return found | dict.fromkeys(named(walked, VETOED), VETOED)
+
+
 def asked_over(
     issues: Sequence[TriageRow], walked: Sequence[WatchRow], trusted: Collection[int], listed: Open | None
 ) -> tuple[TriageRow, ...]:
     """issues with what a newer walk's tier 4 read of the questions: one it hands, or says waits, is in that
     state. One it no longer names has left the state it had, for one no read has placed yet, so it goes. An
     issue the gate isn't known to trust is one tier 4 leaves out, so its state stays"""
-    found = decided_in(walked) | dict.fromkeys(named(walked, NEEDS_DECISION), NEEDS_DECISION)
-    found |= dict.fromkeys(named(walked, VETOED), VETOED)
+    found = asked_in(walked)
     placed: list[TriageRow] = []
     for issue in issues:
         state = found.get(issue.number)
@@ -598,7 +603,9 @@ def together(repo: str, kept: Kept, tag: str | None = None, cached: Mapping[int,
         trusted = {i.number for i in read if i.state != UNTRUSTED}
         earlier = {i.number: i for i in issues}
         issues = asked_over(issues, walked, trusted, listed)
-        by_walk = {i.number for i in issues if earlier.get(i.number) != i}
+        # one it names in the state triage gave is placed by the walk too, at the walk's time
+        named_by_walk = asked_in(walked)
+        by_walk = {i.number for i in issues if earlier.get(i.number) != i or i.number in named_by_walk}
     current = newer(listed, issues_at)
     if current is not None:
         open_now = current.listing.items
