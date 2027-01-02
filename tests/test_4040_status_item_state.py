@@ -178,9 +178,11 @@ def placed(found: Shown, **changes: object) -> Report:
 # -- S-009-66 -------------------------------------------------------------------------------------------------
 
 
-def test_s009_66_status_reads_the_state_and_holder_items_show_gives(cache: Cache) -> None:
+def test_s009_66_status_reads_the_state_items_show_gives(cache: Cache) -> None:
+    # D-270: status and items show share the state; status keeps spec 149's holder, items show works its own out
+    # from the item's conditions (D-268), so the two may name different holders
     found = cached(cache)
-    assert {n: (r.state, r.holder.value) for n, r in found.items()} == {n: shown(cache, n) for n in EVERY}
+    assert {n: r.state for n, r in found.items()} == {n: shown(cache, n)[0] for n in EVERY}
     assert {n: r.state for n, r in found.items()} == {
         TRIAGED: "NEEDS_PR",
         BUILT: "IN_PROGRESS",
