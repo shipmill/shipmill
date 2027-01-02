@@ -763,7 +763,11 @@ def built(
         if record is not None:  # read by the start predicate's own parser (#3065): a refusal raises
             starts[ref] = start_record.start_of(str(ref.number), dict(record))
     stacks = {r: [h.on for h in start.stack_bases(start.Candidate(r.number, s), clauses)] for r, s in starts.items()}
-    edges = graph_build.edges_of(facts, starts, {repo: ctx.listing}, ctx.now, stacks=stacks, bot_login=ctx.bot_login)
+    # #4035: an open pull request's edges from its reading, which adds the pull request it is stacked on
+    linked_facts = {r: by_ref[r].item.facts if r in by_ref and f.kind is Kind.PULL else f for r, f in facts.items()}
+    edges = graph_build.edges_of(
+        linked_facts, starts, {repo: ctx.listing}, ctx.now, stacks=stacks, bot_login=ctx.bot_login
+    )
     nodes_facts: dict[ItemRef, GraphFacts] = {**facts, **unread}
     if goal is not None:
         nodes_facts[goal.ref] = goal

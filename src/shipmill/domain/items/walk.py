@@ -14,7 +14,7 @@ from shipmill.domain.items.clause import Clause
 from shipmill.domain.items.holder import PRECEDENCE, Holder, carrier, placed
 from shipmill.domain.items.item import Item, ItemFacts
 from shipmill.domain.items.kind import Kind
-from shipmill.domain.items.state import Rules, Triaged, cleared_by, waiting_holder
+from shipmill.domain.items.state import Rules, StackedRow, Triaged, cleared_by, waiting_holder
 from shipmill.domain.items.waits import note_adds, open_waits
 from shipmill.domain.reference import ItemRef
 
@@ -303,7 +303,8 @@ def derive(
     it reads as one the tick didn't walk), and an unwalked item's own holder by
     `waiting_holder`. No GitHub read: whatever changes with the clock alone is applied here, so
     facts read a week ago give today's reading. Also each issue's triage reading, by ref.
-    S-160-25: an open goal plan the rules read PLAN_OPEN or PLAN_OVERDUE carries its answer date"""
+    S-160-25: an open goal plan the rules read PLAN_OPEN or PLAN_OVERDUE carries its answer date.
+    #4035: a pull request's reading waits on the pull request its row says it is stacked on too"""
     moment(now, "a derivation's clock")
     known = {f.ref: f for f in facts}
     if len(known) != len(facts):
@@ -324,6 +325,8 @@ def derive(
         places = "" if reading is None else cleared_by(reading.state, note)
         if reading is not None:
             item_facts = waiting_facts(item_facts, reading, closed)
+        if isinstance(pull, StackedRow):  # #4035: the pull request it is stacked on, which its facts don't name
+            item_facts = replace(item_facts, waits_on=tuple(dict.fromkeys((*item_facts.waits_on, *pull.on))))
         item = Item(
             item_facts,
             Holder.NOBODY,

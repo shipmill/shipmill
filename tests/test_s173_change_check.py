@@ -29,8 +29,13 @@ def as_asked_now(found: dict[str, Any]) -> dict[str, Any]:
         "nodes { number title updatedAt labels(",
         "nodes { number title updatedAt author { __typename login } authorAssociation labels(",
     )
+    # #4035: each open pull request's base, whether it is stacked on another, which the change doesn't depend on
+    text = text.replace("headRefOid headRefName labels(", "headRefOid headRefName baseRefName labels(")
     wanted: dict[str, Any] = json.loads(text)
     gave = wanted.get("gave")
+    known = gave.get("known") if isinstance(gave, dict) else None
+    for pr in known["prs"] if isinstance(known, dict) else ():  # #4035: --known holds each one's head branch too
+        pr["headRefName"] = f"fix/{pr['number']}"  # as change_check_cases' answers name it
     flight = gave.get("flight") if isinstance(gave, dict) else None
     if flight is not None and flight["landed"] is not None:
         flight["landed"]["title"] = None

@@ -906,9 +906,11 @@ def intake(
     queue: Queue | None = None,
     maintainers: Maintainers = None,
     unreviewed: Unreviewed = none_unreviewed,
+    default: str | None = None,
 ) -> list[WatchRow]:
     """The rows of the open issues (watch_issues.issue_rows) and of the open pull requests
-    (watch_landing.placed, unreviewed the merge gate's review read, #2857), and the ones they share.
+    (watch_landing.placed, unreviewed the merge gate's review read, #2857, default GitHub's default branch,
+    #4035), and the ones they share.
     closed_prs are the closed and merged pull requests
     labelled decided in the veto window: each with an unanswered trusted veto (spec 030), or a trusted
     comment after its decided marker no reading covers yet, which may be one (unread_decided), is VETOED
@@ -926,6 +928,7 @@ def intake(
         queue=queue,
         maintainers=maintainers,
         unreviewed=unreviewed,
+        default=default,
     )
     vetoed = [*placed.vetoed, *pulls.vetoed]
     for pr in closed_prs:
@@ -981,6 +984,7 @@ def intake_rows(
         queue=land_queue(w, branch, prs, read),
         maintainers=asked.answerers,
         unreviewed=gate_review(w) if unreviewed is None else unreviewed,
+        default=branch,
     )
 
 
@@ -1689,7 +1693,8 @@ def landing_rows(w: Watch, unreviewed: Unreviewed | None = None) -> list[WatchRo
     if w.agents:
         held = w.known.held if w.known is not None else bool(fetch_issues(w.repo, "--label", HOLD_LABEL))
         land = w.land_level(held)
-    queue = land_queue(w, default_branch(w.repo, w.known), prs)
+    default = default_branch(w.repo, w.known)
+    queue = land_queue(w, default, prs)
     pulls = watch_landing.placed(
         w.repo,
         prs,
@@ -1702,6 +1707,7 @@ def landing_rows(w: Watch, unreviewed: Unreviewed | None = None) -> list[WatchRo
         queue=queue,
         maintainers=asked.maintainers,
         unreviewed=gate_review(w) if unreviewed is None else unreviewed,
+        default=default,
     )
     rows = watch_landing.pull_rows(w.repo, pulls, land, queue)
     rows += watch_landing.shared_rows(w.repo, pulls.vetoed, pulls.waiting, pulls.untrusted)

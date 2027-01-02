@@ -62,7 +62,7 @@ CONNECTIONS = {
     ),
     "pulls": (
         "pullRequests(states: OPEN, first: {page}{after}, orderBy: {{field: CREATED_AT, direction: DESC}})",
-        f"number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName {LABELS} {ASSIGNEES}"
+        f"number updatedAt isDraft isCrossRepository mergeable headRefOid headRefName baseRefName {LABELS} {ASSIGNEES}"
         f" {UNLABELLED}"
         f" {PULL_DEPENDS}"
         " commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }",
@@ -357,6 +357,8 @@ def changes_of(
                 "author": pr_author(p),
                 # S-160-23: what it depends on, its reading's depends= and its waits-on pairs
                 "depends": [str(ItemRef(f"{o}/{n}", k)) for o, n, k in pull_depends(p, repo, bot_login, trusted_only)],
+                # #4035: its branches, whether it is stacked on another open one, as the query read them
+                **{key: str(p[key]) for key in ("baseRefName", "headRefName") if isinstance(p.get(key), str)},
             }
             for p in pulls
         ],
