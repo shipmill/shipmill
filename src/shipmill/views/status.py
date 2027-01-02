@@ -2,7 +2,6 @@
 object `--json` prints, and from nothing else (S-009-39), so the two can't disagree. `--rows` prints the watch's rows as
 `state watch` does, `--schema` the JSON Schema"""
 
-import datetime as dt
 import json
 from collections.abc import Mapping, Sequence
 
@@ -36,7 +35,7 @@ from shipmill.domain.gate.status_report import (
     WaitsOnYou,
     shortened,
 )
-from shipmill.domain.gate.taken_again import AgainOn
+from shipmill.domain.gate.taken_again import AgainOn, minute
 from shipmill.domain.reference import ItemRef
 from shipmill.views.base import Exits, View
 from shipmill.views.state_watch import text_of
@@ -109,10 +108,6 @@ def more(repo: str, section: Section, total: int, shown: int) -> list[str]:
     if total <= shown:
         return []
     return [f"    {total - shown} more: {status_command(repo, '--section', section.value, '--limit', 'all')}"]
-
-
-def minute(at: dt.datetime) -> str:
-    return f"{at.astimezone(dt.UTC):%Y-%m-%d %H:%M}Z"
 
 
 def health(found: PullHealth) -> list[str]:

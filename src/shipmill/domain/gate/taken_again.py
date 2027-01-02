@@ -74,7 +74,8 @@ class Again:
 
 
 def minute(at: dt.datetime) -> str:
-    return f"{at.astimezone(dt.UTC):%Y-%m-%d %H:%M} UTC"
+    """A time to the minute in UTC, as `status` prints every time (#4032)"""
+    return f"{at.astimezone(dt.UTC):%Y-%m-%d %H:%M}Z"
 
 
 @dataclass(frozen=True, slots=True)

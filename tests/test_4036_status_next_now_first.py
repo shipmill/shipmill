@@ -117,7 +117,7 @@ def test_4036_the_text_says_a_step_a_kind_shares_once_and_each_items_own() -> No
 
 def test_4036_a_wait_for_a_retry_that_next_shows_is_said_once() -> None:
     found = report(waiting("QUIET", "nothing"))
-    first, second = "after 2026-10-08 02:00 UTC", "after 2026-10-08 08:00 UTC"
+    first, second = "after 2026-10-08 02:00Z", "after 2026-10-08 08:00Z"
     assert all(w.retry_on is AgainOn.TIME for w in found.next.items)
     whole = "\n".join(text(found, None))
     assert (whole.count(first), whole.count(second)) == (1, 1)
