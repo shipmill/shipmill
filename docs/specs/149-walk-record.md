@@ -1,6 +1,6 @@
 # S-149: queue and the walk read one open item record with its chain
 
-status: built
+status: approved
 serves: G-23
 
 ## Problem
@@ -210,20 +210,174 @@ spec 141's `D-n` with this refinement, or, if spec 141's build recorded it first
 - Supersedes: none; refines spec 141's `D-n` ("queue is an alias of the gate's dry-run walk,
   and status --item reads the same walk")
 
+### 7. Amended by #4051: the holder from the item's conditions
+
+Adds: D-271, `graph_build.holders_of`, `graph_build.Whose`, `walk.along`, `GateVerdict.refusals`, `TriageRow.closes`, `TriageIssue.closes`
+
+Spec 162 section 9 (#4046, D-268) gives `shipmill items show N` a node's `holder` as the `who` of
+its first condition in S-094-5's order, and the holder its state names only for a node with no
+condition, while D-268 left the gate's listing (`shipmill gate <owner/name> --dry-run --walk`) and
+the tick's items on this spec's placement: `waiting_holder` for the item's own holder and
+`model.chain` passing it along its links (sections 2 and 3). Two rules for one fact drift apart: a
+pull request whose head isn't judged yet reads `nobody` in the listing and `agent` in `items
+show`, and every item that waits on it carries the difference (#4051). This section puts the
+listing and the tick's items on `items show`'s rule, through one function. It changes
+`src/shipmill/domain/items/graph_build.py`, `src/shipmill/domain/items/walk.py`,
+`src/shipmill/domain/gate/listing.py`, `src/shipmill/domain/gate/tick_items.py`,
+`src/shipmill/ops/item_answer.py`, `src/shipmill/commands/gate.py` (the listing's verdicts keep
+their refusals), `src/shipmill/views/gate.py` (the text follows the new `root`), and the triage
+line's `closes` (`src/shipmill/domain/items/triage_rows.py`,
+`src/shipmill/domain/items/triage_shown.py`, `src/shipmill/domain/gate/triage_line.py`), and departs from
+sections 2 to 5 and 6 where they place a holder or a chain, as D-271 records. Sections 1 and 2's
+records, the walk's statuses and what the walk hands stay as they are.
+
+**One function gives the holder.** `graph_build.holders_of`, lifted from the rule #4046 put inside
+`graph_build.built` (its `holder` and `Resolved`), takes a set of open items, each with the
+function that gives its `model.Take` from the holders of the items its entries are on, and the
+holder its state names, and gives each item a `graph_build.Whose`: its `holder`, its `conditions`
+(`graph.conditions_of` over its take, so the gate's queue clauses `hand`, `claim`, `wip`,
+`questions` and `window` give none) and the condition that gave the holder, the first in the item's
+own order whose `who` is the holder, or none. The holder is `graph.holder_of`: the `who` of the
+first condition in S-094-5's order, else the holder its state names. A condition on an item of the
+set reads that item's holder by the same rule, worked out from the ends inward; one on an item
+reached again while its own holder is being worked out (a loop) reads that item's state holder.
+`graph_build.built` (`items show`), the listing and the tick's items call it, and no module of the
+gate keeps a second rule for who holds an item. `shipmill status` keeps `model.chain` (D-270), the
+one reader left on it; moving `status` too is its own issue.
+
+**What the listing and the tick hand the function.** Each take is built as `items show` builds
+it, from what the reader already read and no GitHub read of its own:
+
+- an open issue: `start.take` of its triage reading (`snapshot.json`'s tier 6 line: its state,
+  note, `held_by` and start record, S-130-11) over the start predicate's facts the walk gathered
+  this tick (`reconcile.walk`'s `start.Facts`), with no hand, no claim and no walk reading: the
+  gate's record enters no take, as `items show` builds with `GateRecord()` (spec 162 section 9)
+- which pull requests close an issue (`IssueTake.closes`, which puts an IN_PROGRESS or AGENT_DRAFT
+  issue's `<pull> merging` condition `on` the pull request, `start.own_clears`): neither the change
+  check nor the triage line reads it today, so the triage line gains `closes`, the open pull
+  requests of this repo that close the issue, as `owner/name#N`, written by the triage read from
+  the facts it already holds for its note (the issue's `ItemFacts.closes`, or for an issue whose
+  facts the model refuses the whole links `item_rules.linked_prs` reads from its text), as S-094-18
+  added `blocked_by`, `depends` and `sub_issues` to that line, with no new GitHub read. The listing
+  and the tick read it from `snapshot.json`; a line written before the build has none, so its
+  issue's condition is on no item and its chain stops at it until the next tier 6 read writes the
+  line again
+- the open shipmill-hold issues of the repo (`start.Facts.held`, the `hold` condition, D-15), which
+  `reconcile.walk` doesn't pass to `start.gather`: the listing and the tick take them from the list
+  read the walk already made (`walk_state.listing`), the issues its items label `shipmill-hold`, as
+  `item_answer.held_of` reads them from `items show`'s listing; a tick that made no list read has
+  none, so no `hold` condition. The walk's own `start.holds` is unchanged: only the takes the
+  records are built from read them
+- an open pull request: `start.take` of its facts from the change check's list read (open, its
+  `needs-decision` label, its open in-repo waits, its head) and the verdict in hand: in the listing,
+  the verdict its own `pr_gate.py` run printed at that head (S-141-5), with its refusals, which
+  `GateVerdict.refusals` now keeps beside its lines (no key of the listing's `verdict` record
+  changes); an unread one reads as `items show` reads an unread stored verdict
+- a goal plan on its PLAN_OPEN row (S-149-8): its `maintainer` condition, as section 1 gives it
+- the holder its state names: `waiting_holder` of its triage reading or pull request row (a row
+  the WAITING table doesn't name reads as no row), asked only for an item with no condition
+
+What only the gate knows, a hand, its retry, a backoff, a running session, a claim, an idle hand and
+land observe, stays in `walk`, `reason`, `until`, `session` and `clause` and never changes
+`holder`: a handed issue whose state names `agent` reads `agent` because its state does, and a
+pull request under land observe reads what its conditions give, not `maintainer` for the observe.
+So a judged `READY` pull request with no condition, which the walk would hand, reads the holder its
+row names, `nobody` for a non-draft one, as `items show` reads it, with `walk` `hand`. `own` stays
+the walk's own holder as sections 2 and 4 give it, since `status` reads it back from `tick.json`
+(D-270); no record's `holder` reads it.
+
+**The chain follows the condition that gave the holder.** `walk.along` replaces `model.chain` in
+the listing and the tick's items and gives each record its `chain`, `root`, `clears` and `blocks`
+from the `Whose` of the set:
+
+- `chain`: from the item along its giving condition's `on` while that `on` is an open item of
+  this repo in the set whose holder the condition read, nearest first; empty when the item has no
+  condition, when its giving condition is on no item, on another repo's or on an item outside the
+  set, and when it closes a loop
+- `root`: the chain's last item, else the item itself; so a record's `holder` is always the
+  `holder` of the record its `root` names, and the chain ends at the item whose condition, or
+  whose state with none, gave the holder
+- `clears`: the root's giving condition's `missing`; for a root with no condition, the words its
+  state names (`cleared_by` of its state and note, a pull request's row reason, a plan's
+  `plan_waits`), never the walk's reason, so no `clears` names a session or a retry time
+- `blocks`: the records whose `chain` passes through it, nearest first, in S-094-14's shape
+
+The listing's `split` and its holder view group by this `holder`, and a line ends ` via #<root>`
+when its `chain` is not empty (section 6).
+
+**What the maintainer's answer frees (`next.frees`).** An entry per record whose `chain` is empty
+and whose `holder` is `maintainer`, listing the records whose `root` it is, nearest first; roots
+that free nothing are left out. It no longer reads `own`: a pull request under land observe, whose
+`own` is `maintainer`, frees nothing unless its conditions give `maintainer`. `takes` is unchanged.
+How many entries change on a live repository couldn't be counted before the build (it needs the
+new function); the build's pull request counts `next.frees` and its entries on shipmill/shipmill
+before and after and records both in Verification.
+
+**A tick's items (section 4), with the inputs a tick lacks.**
+
+- A walking tick runs no `pr_gate.py` (S-149-10), so it has no verdict: each open pull request's
+  verdict reads as unread, with the why `a tick reads no verdict`, the condition `items show` gives
+  an unread stored verdict (`who` `agent`, `missing` `a read of <owner/name>#<P>'s stored
+  verdict`). A pull request whose verdict in the listing gives it a condition or none, where the
+  tick gives it this one, may read another `holder`, `clears` and `root` in the tick than in the
+  listing, and so may every record whose chain in the listing passes through that pull request or
+  ends at it (an issue waiting on it takes its holder through it); the tick's `read_at` says when
+  it read. These are the tick's only departures from the listing, with a `hold` condition a tick
+  without a list read can't give
+- A tick that didn't walk (`still_items`) has the issues of `snapshot.json` alone: it runs the
+  same function over them with the start predicate's facts it can build from those readings (no
+  open pull request, no limit count); a condition on an item outside that set reads the `who` its
+  clause names, as `start.who_of` does with no holder placed, and its chain ends at the item. Each
+  record keeps `walk` null and `reason` `no walk this tick`
+
+**No more GitHub calls.** The listing makes the reads and the one `pr_gate.py` run it made before
+(S-141-5), and a tick the reads S-149-10 counts: each take is built from those reads and the state
+files, and the one function reads nothing.
+
+**Readers switched in the same pull request.** `docs/gate-walk.md`'s row for `shipmill gate
+owner/name --dry-run --walk` says the holder is worked out from the item's conditions as `items
+show` works it out, with its chain along the condition that gave it, in place of "its own holder,
+then the one placed through the open items it waits on"; `docs/domain-inventory.md`'s rows for
+`domain/items/walk.Placement` and `domain/gate/tick_items.TickItems` name `walk.along` and
+`graph_build.holders_of`. No skill names the listing's placement.
+
+**Release.** The build's changelog fragment has a `### Changed` entry: the listing's and the
+tick's `holder`, `chain`, `root`, `clears`, `blocks`, `split`, the ` via` lines and `next.frees`
+follow each item's conditions as `items show` does, so a pull request whose head isn't judged yet
+reads `agent`, a hand, backoff or land observe no longer sets the holder, and a judged pull request
+with nothing missing reads the holder its row names; no key is added or removed and the schema stays 2.
+
+Every test of S-149-12 to S-149-20 fails on the commit before the build.
+
 ## Acceptance criteria
 
 - S-149-1: `model.Reading` holds a `model.Item` and adds `walk`, `reason`, `until`, `session`, `clause`, `verdict`, `verdict_error`, and `own`, and declares none of `Item`'s fields; `model.Item` gains `title`, `state`, `note`, `row`, `tier`, and `since`, and no module but `model` declares an open item record or a walk status enum
 - S-149-2: `model.WAITING` holds spec 141's `waiting` rows, `model.waiting_holder` gives each case of S-141-4 its holder, and `src/shipmill/domain/gate/listing.py`, `queue.py`, and `item_status.py` hold no copy of the table
   - Amended by #4046 (spec 162 section 9): `shipmill items show` asks `model.waiting_holder` only for a node with no condition, and places no node by `model.chain`: a node's holder there is the `who` of its first condition in S-094-5's order; the gate's listing and the tick's items keep this criterion and S-149-3 and S-149-4 as they are
+  - Amended by #4051 (section 7): the gate's listing and the tick's items too ask `model.waiting_holder` only for an item with no condition, and give every record's `holder` from `graph_build.holders_of`; the WAITING table keeps its rows and its one copy
 - S-149-3: `model.chain` places every reading with `model.placed` and `model.carrier` alone, over each reading's `own` and its open in-repo `waits_on` and clause item; on fixture readings an issue blocked by an issue whose pull request is `waiting` on `NEEDS_DECISION` reads `holder` `maintainer`, `own` `postponed`, `chain` `[<blocker>, <pull>]`, `root` the pull request, and `clears` the pull request's reason, and the pull request's `blocks` lists both issues nearest first; the same issue held on a gated host by spec 130's `blocker` or `stack` clause reads the same `holder`, `chain`, and `root`
+  - Amended by #4051 (section 7): the listing and the tick's items place no reading by `model.chain`, which `status` alone keeps (D-270); `walk.along` gives `chain`, `root`, `clears` and `blocks` along each item's giving condition, so on the same fixture, the blocker's triage line naming the pull request in its `closes` (section 7), the issue reads `holder` `maintainer`, `own` `postponed`, `chain` `[<blocker>, <pull>]` and `root` the pull request as before, and `clears` the pull request's giving condition's `missing` in place of its reason; with a triage line whose `closes` doesn't name it, the blocker's `<pull> merging` condition is on no item, so the issue reads `chain` `[<blocker>]` and `root` the blocker, with the holder the blocker's state names
 - S-149-4: on one fixture of facts and gate state, `gate --dry-run --walk --json`'s records and a walking tick's `items` give every open item both walked the same `holder`, `own`, `chain`, `root`, and `clears`, and a test asserts that `listing.py`, `tick_items.py`, `gate.py`, `queue.py`, and `item_status.py` place no holder through links but by calling `model.chain`
+  - Amended by #4051 (section 7): the listing's records and a walking tick's `items` give every open item both walked the same `holder`, `own`, `chain`, `root` and `clears`, but for the records section 7's tick rule names: a pull request whose verdict in the listing gives it another condition than the tick's unread verdict, every record whose chain in the listing passes through or ends at such a pull request, and, in a tick that made no list read, an item with a `hold` condition; `listing.py` and `tick_items.py` place every record by `graph_build.holders_of` and `walk.along` alone (S-149-12)
 - S-149-5: dropped in #3048, see D-205: `status --item N --json` carries the same `holder`, `own`, `chain`, `root`, and `clears` as `queue --json`'s record of N, and its text's `walk:` line names `via #<root>` when the holder came through the chain
 - S-149-6: on a host with no gate job of the repo, `queue --json` in a checkout with no gate state gives every record a `walk` (S-141-9) and places it by `model.chain`, so the blocked issue of S-149-3 reads `holder` `maintainer` with the same `chain` and `root` there too
+  - Amended by #4051 (section 7): the listing places each record by `graph_build.holders_of` and `walk.along`, not `model.chain`; the blocked issue of S-149-3 reads the same `holder`, `chain` and `root` there
 - S-149-7: each record carries `since`, an issue's `updated` from its triage_state.py reading and a pull request's `updatedAt` from the change check's read, or null when neither gives one, and `title`; a held candidate's record carries `clause` with spec 130's clause, a `veto`, `claim`, `wip`, or `questions` clause's holder as `own`, and for a `blocker`, `spec`, `revert`, or `stack` clause `own` from `model.waiting_holder` with the clause's item among its links; every other record has `clause` null
 - S-149-8: a goal plan whose PLAN_STATE row is PLAN_OPEN or PLAN_OVERDUE is a record with row `PLAN_OPEN`, `own` `maintainer`, and its `answer_by`, in the listing, `queue`, and the `items` of a tick whose read reached tier 7, and in no tick's that stopped before it; the tier 7 read prints the plan as a row no tier hands, and a plan in any other plan state is none
 - S-149-9: the listing's `--json` and a walking tick's `tick.json` carry `next`: `takes` the numbers the walk hands, in order, and `frees` one entry per reading the maintainer holds as its own that is the `root` of another, listing those readings nearest first; on S-149-3's fixture `frees` is `[{"root": "#<pull>", "frees": ["#<blocker>", "#<issue>"]}]`, and the text prints `after #<pull> moves, #<blocker> and #<issue> move`; an issue with a second blocker, an agent's pull request that reads `handed`, is listed under the maintainer's root and, on the same fixture with that root closed, reads `holder` `agent` with the agent's pull request as its `root`
+  - Amended by #4051 (section 7): `frees` has one entry per record whose `chain` is empty and whose `holder` is `maintainer`, not per record whose `own` is; on S-149-3's fixture it reads as above. The second blocker's `handed` walk no longer gives it `agent` (a hand never changes `holder`, section 7): the fixture gives that pull request a condition whose `who` is `agent` (no verdict at its head), so the issue is listed under the maintainer's root and, with that root closed, reads `holder` `agent` with the agent's pull request as its `root`, the same with and without its hand in `handed.json`
 - S-149-10: a walking tick writes `items` records for the open issues of `snapshot.json`, the open pull requests of its list read, and the plans of its tier 7 read when it reached tier 7, each with `read_at`, chained by `model.chain` over that set, and none with `verdict`, `verdict_error`, or the `due` status; on a fixture where the tick hands #N, an item of a later tier reads `walk` null and `reason` `not reached: the tick handed #N`, and on one where the list read shows nothing due in tier 4, a tier 4 item reads `walk` null and `reason` `tier 4 skipped by the list read`; the tick makes no GitHub read and runs no `pr_gate.py` it didn't make before this spec, as counted on the same fixture before and after; `not_taken` is the same as before this spec on that fixture, and a tick that didn't walk writes `items` with the issues of `snapshot.json` alone, each `walk` null and `reason` `no walk this tick`
+  - Amended by #4051 (section 7): a tick's records, walking or not, are placed by `graph_build.holders_of` and `walk.along` over that set, not `model.chain`; a walking tick's pull request reads its verdict as unread, and a tick that didn't walk reads a condition on an item outside its set by the `who` its clause names (S-149-18)
 - S-149-11: in the text of `gate --dry-run --walk`, the holder view puts S-149-3's blocked issue under the label of its placed `holder`, `waits on you`, and its line, in both views, ends ` via #<pull>`; a line whose holder is its own ends without ` via`
+- S-149-12: one function gives a holder: `graph_build.holders_of`, which `graph_build.built`, `listing.listing`, `tick_items.tick_items` and `tick_items.still_items` each call; a test over the source finds that `src/shipmill/domain/gate/listing.py` and `src/shipmill/domain/gate/tick_items.py` call none of `chain`, `placed`, `carrier` and `holder_of`, call `waiting_holder` only to give `holders_of` the holder an item's state names, and take every record's `holder` from `holders_of`'s result and its `chain`, `root`, `clears` and `blocks` from `walk.along`'s; `src/shipmill/ops/item_answer.py` still calls no `model.chain`
+- S-149-13: on one fixture of facts and gate state, with an open issue in each state of the state table (spec 127), an open pull request on each watch row, and items carrying each kind of condition `start.take` gives (blocker, stack, spec, hold, revert, veto, sub-issue, in-progress pull request, question, verdict, ci, refusal), the listing's records (`gate --dry-run --walk --json`), a walking tick's `items` and `items show N --json`'s node of each open item give every open item not on a blocking cycle the same `holder`, the fixture's `snapshot.json` carrying each issue's `closes` and its list read the open `shipmill-hold` issue the `hold` condition reads; in the tick, the records section 7's tick rule names are excepted (a pull request whose listing verdict gives it another condition than an unread verdict, and every record whose chain in the listing passes through or ends at one), and every other record of the tick reads the listing's `holder`; the listing's and the tick's `holder` of each item is the same with the gate's `handed.json` holding a hand, a backoff, a running session, a claim and an idle hand of it and under land observe as with none, while its `walk`, `reason`, `until` and `session` differ
+- S-149-14: on a fixture whose one open pull request has no verdict at its head (none stored for `items show`, none printed by the listing's `pr_gate.py` run) and nothing else open on it, the pull request reads `holder` `agent` in the listing, a walking tick's `items` and `items show`, and an open IN_PROGRESS issue whose one condition is that pull request merging, the pull request closing it (its facts' `closes` for `items show`, its triage line's `closes` in `snapshot.json` for the listing and the tick), reads `holder` `agent` in all three, with `chain` `[<pull>]` and `root` `#<pull>` in the listing and the tick
+- S-149-15: in every record of the listing and of a walking tick's `items`, on every fixture of S-149-13 and S-149-14, `holder` equals the `holder` of the record its `root` names; each step of `chain` is the `on` of the giving condition of the item before it; a record with no condition has `chain` `[]`, `root` itself and the `holder` `waiting_holder` gives its state; on a blocking cycle of two issues each record's `chain` stops before it meets itself again
+- S-149-16: each record's `clears` is its root's giving condition's `missing`, and for a root with no condition the words its state names; on S-149-13's fixture no `clears` contains `session`, `handed` or a retry time, and a handed issue with no condition reads its state's words
+- S-149-17: `next.frees` has one entry per record whose `chain` is empty and whose `holder` is `maintainer`, listing the records whose `root` it is, nearest first; on a fixture with a pull request under land observe (`own` `maintainer`) whose conditions give another holder and an issue waiting on it, no entry names that pull request, and an issue waiting on a pull request whose verdict's refusal names the maintainer's step is listed under that pull request
+- S-149-18: a walking tick gives each open pull request the condition of an unread verdict (`who` `agent`, `missing` `a read of <owner/name>#<P>'s stored verdict`); a tick that didn't walk places the issues of `snapshot.json` by `holders_of` over that set alone, so an IN_PROGRESS issue whose pull request isn't in it reads the `who` its clause names, `chain` `[]` and `root` itself, with `walk` null and `reason` `no walk this tick`
+- S-149-19: counted on one fixture whose source logs every GitHub read and every `pr_gate.py` run, the listing makes the same reads and the same one `pr_gate.py` run before and after the build, and a walking tick and a tick that didn't walk the same reads as before it (S-149-10's count); `docs/gate-walk.md`'s row for `gate owner/name --dry-run --walk` names the holder worked out from the item's conditions and no longer says "placed through the open items it waits on"
+- S-149-20: the triage read's line of an open issue carries `closes`, the open pull requests of its repo that close it as `owner/name#N` (empty for none), from the facts the read already holds: on a fixture whose source logs every GitHub read, the triage read makes the same reads with the key as without it, an IN_PROGRESS issue with a closing pull request names it and one whose note's pull request only mentions it doesn't, and `TriageIssue.closes` reads it back; a line without the key reads `closes` empty; the listing's and a walking tick's takes read the open `shipmill-hold` issues from the walk's list read, so an issue on a fixture with one open reads the `hold` condition in the listing and in `items show`, a tick that made no list read gives none, and `reconcile.walk`'s `start.gather` call and the walk's hands are unchanged
 
 ## Out of scope
 
@@ -236,6 +390,11 @@ spec 141's `D-n` with this refinement, or, if spec 141's build recorded it first
   another repo's reads `own` `elsewhere` as spec 141 says; spec 141 removes `queue --fleet`
 - Moving triage_state.py's logic and `held_by` into the package: #2645, after which
   `model.WAITING` reads `held_by` from `model` instead of the script's line
+- Amended by #4051 (section 7): `shipmill status`'s holder, which keeps `model.chain` under D-270
+  until its own issue moves it onto `graph_build.holders_of`; a `conditions` key in the listing's
+  or the tick's records (the record names the giving condition through `clears` alone); and which
+  edge closes a blocking cycle in `items show`, where spec 162 section 9 marks it from the root
+  asked, so an item on a cycle may read another holder there than in the listing
 
 ## Decisions relied on
 
@@ -245,12 +404,17 @@ spec 141's `D-n` with this refinement, or, if spec 141's build recorded it first
 - D-87
 - D-153
 - D-154
+- D-245 (as D-268 and D-271 amend it)
+- D-268 (as D-271 amends it for the gate's listing and the tick's items)
+- D-270
+- D-271
 
 ## Issues
 
 - shipmill/shipmill#2837: S-149-1, S-149-3
 - shipmill/shipmill#2838: S-149-2, S-149-5, S-149-6
 - shipmill/shipmill#2839: S-149-4, S-149-7, S-149-8, S-149-9, S-149-10, S-149-11
+- shipmill/shipmill#4051: S-149-12, S-149-13, S-149-14, S-149-15, S-149-16, S-149-17, S-149-18, S-149-19, S-149-20
 
 ## Verification
 
