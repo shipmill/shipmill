@@ -253,7 +253,8 @@ def test_s162_22_each_amended_criterion_of_spec_161_says_so_and_keeps_its_text()
 
 def test_s162_23_the_measurement_is_written_into_the_specs_verification() -> None:
     text = (SPECS / "162-item-graph.md").read_text(encoding="utf-8")
-    assert text.splitlines()[2] == "status: built"
+    # an amendment sets the spec back to approved until its build lands (S-053-5); the measurement stays
+    assert text.splitlines()[2] in ("status: approved", "status: built")
     verification = " ".join(text.split("## Verification", 1)[1].split())
     assert "- S-162-23: on shipmill/shipmill" in verification
     for row in ("| #3122 |", "| #3121 |", "| #2889 |", "| #3147 |", "| G-23 |"):
