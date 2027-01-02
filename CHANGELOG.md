@@ -7,6 +7,16 @@ bot.
 
 ## [Unreleased]
 
+## [0.478.0] - 2027-01-02
+
+### Changed
+
+- The gate's walk keeps what it has read, picked, met and held in one `WalkState`, and decides whether a subject is taken one way, `Taken` (free, picked, running, handed, idle or claimed), for an item that names subjects and for a landing row alike; what the walk hands and what it reads from GitHub are unchanged (#3824)
+
+### Fixed
+
+- Status: on a host without the App's key, an issue whose author isn't known still shows its question or its hold as the maintainer's, and a Bot with an OWNER, MEMBER or COLLABORATOR association is a trusted person's, not of an unknown author; `state triage`'s help says why it reads such an App's issue UNTRUSTED where `state watch` reads AUTHOR_UNKNOWN (#4032)
+
 ## [0.477.0] - 2027-01-02
 
 ### Changed
@@ -6957,7 +6967,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.477.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.478.0...HEAD
+[0.478.0]: https://github.com/shipmill/shipmill/compare/v0.477.0...v0.478.0
 [0.477.0]: https://github.com/shipmill/shipmill/compare/v0.476.0...v0.477.0
 [0.476.0]: https://github.com/shipmill/shipmill/compare/v0.475.0...v0.476.0
 [0.475.0]: https://github.com/shipmill/shipmill/compare/v0.474.1...v0.475.0
