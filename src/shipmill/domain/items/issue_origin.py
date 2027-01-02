@@ -16,7 +16,7 @@ from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
-from shipmill.domain.author import Author, app_of
+from shipmill.domain.author import TRUSTED, Author, app_of
 from shipmill.domain.grammar import ENVIRONMENT_NAME, RELEASE_TAG, UPGRADE_ID
 from shipmill.domain.items import label, label_registry
 from shipmill.domain.items.holder import Holder
@@ -39,7 +39,7 @@ class WrittenBy(StrEnum):
     PERSON = "person"  # an OWNER, MEMBER or COLLABORATOR, or a person with write access
     SHIPMILL = "shipmill"
     OUTSIDER = "outsider"
-    UNKNOWN = "unknown"  # a Bot, where the config names an App whose login isn't known here
+    UNKNOWN = "unknown"  # a Bot of no trusted association, where the config names an App whose login isn't known here
 
 
 class Takes(StrEnum):
@@ -209,7 +209,8 @@ def origin(
 ) -> Written:
     """Who wrote an issue. opened is asked of the App's and the workflows' Bot's issue alone, so nothing an
     outsider or a person wrote is read for it. incident: the repository's [operate] incident_label. app_unread: the
-    config names an App and bot_login is None for want of its login, so any other Bot may be that App"""
+    config names an App and bot_login is None for want of its login, so any other Bot may be that App, save one an
+    OWNER, MEMBER or COLLABORATOR association makes a trusted person's whoever it is (D-16, #4032)"""
     app = app_of(bot_login)
     if app is not None and same_login(wrote.login, app):
         kind, step = kind_of(opened(), incident)
@@ -217,7 +218,7 @@ def origin(
     if wrote.workflow:
         kind, step = kind_of(opened(), incident)
         return Written(WrittenBy.OUTSIDER) if kind is None else Written(WrittenBy.SHIPMILL, kind, step)
-    if app_unread and wrote.bot:
+    if app_unread and wrote.bot and wrote.association not in TRUSTED:  # #4032: a trusted one is a person's (D-16)
         return Written(WrittenBy.UNKNOWN, *kind_of(opened(), incident))
     return Written(WrittenBy.PERSON if trusted(wrote.login, wrote.association, bot_login) else WrittenBy.OUTSIDER)
 
