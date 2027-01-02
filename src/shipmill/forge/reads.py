@@ -47,7 +47,8 @@ class GitHubReads:
     @staticmethod
     def selection(number: int) -> str:
         """An item's full read as a field of the repository: the triage read's issue fields, with
-        its comments' pageInfo, or PULL_FACTS; the one selection a single read and a batched one ask"""
+        its comments' pageInfo and an issue's last close event (CLOSE_EVENT, #4076), or PULL_FACTS; the
+        one selection a single read and a batched one ask"""
         # #2960: with its comments' pageInfo, so the older ones are paged back (complete_thread)
         newest = f"comments(last: {item_facts.COMMENTS_CAP}) {{ nodes {{"
         fields = item_facts.issue_fields(native=True)
@@ -61,7 +62,7 @@ class GitHubReads:
         fields = fields.replace(subs, subs.replace("{ pageInfo", "{ totalCount pageInfo"), 1)
         return (
             f"issueOrPullRequest(number: {number}) {{ __typename"
-            f" ... on Issue {{ state stateReason closedAt {fields} }}"
+            f" ... on Issue {{ state stateReason closedAt {fields} {item_facts.CLOSE_EVENT} }}"
             f" ... on PullRequest {{ {item_facts.PULL_FACTS} }} }}"
         )
 

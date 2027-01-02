@@ -14,6 +14,7 @@ back. Spec 169 slice 4 moved what the triage rules read of an item's text and pe
 `pull_facts`' unused `marker` parameter.
 """
 
+import datetime as dt
 import json
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
@@ -25,6 +26,7 @@ from shipmill.domain.items import issue_origin, label
 from shipmill.domain.items.issue_origin import Opened, Written, Wrote
 from shipmill.domain.items.item import (
     Closed,
+    CloseEvent,
     ItemFacts,
     LinkedPull,
     MergeState,
@@ -158,6 +160,41 @@ PARENT = "\n        parent { number state closedAt repository { nameWithOwner } 
 # item cache asks them of every issue it reads; the triage read only of its self-found candidates, in
 # a query of their own, so its open issues' query stays as it was (S-165-8)
 BLOCKING = "blocking(first: 50) { nodes { number state repository { nameWithOwner } } }"
+
+
+# #4076, S-162-31: an issue's last close event and its closer, native fields (D-198), under an alias of
+# its own since timelineItems asks the linked pull requests. The item cache's read alone asks it,
+# one node an issue; an issue closed, reopened and closed again reads its latest close
+CLOSE_FIELD = "closeEvent"
+CLOSE_EVENT = (
+    f"{CLOSE_FIELD}: timelineItems(itemTypes: [CLOSED_EVENT], last: 1) {{ nodes {{ ... on ClosedEvent {{"
+    " createdAt actor { __typename login }"
+    " closer { __typename ... on PullRequest { number } ... on Commit { abbreviatedOid } } } } }"
+)
+
+
+def last_close(
+    events: Sequence[Mapping[str, Any]], number: object, stamp: Callable[[str], dt.datetime] = timestamp
+) -> CloseEvent | None:
+    """#2921: an issue's last close from its read's close events (the newest alone): when (by stamp),
+    who (as login() spells it), and the pull request or commit that closed it, never its closer's
+    message; None when the read gave no close event. A closer it doesn't take raises"""
+    if not events:
+        return None
+    event = events[0]
+    moment = event.get("createdAt")
+    closer = event.get("closer")
+    pull = commit = None
+    if closer is not None:
+        kind = closer.get("__typename")
+        if kind == "PullRequest":
+            pull = int(closer["number"])
+        elif kind == "Commit" and isinstance(closer.get("abbreviatedOid"), str):
+            commit = closer["abbreviatedOid"]
+        else:
+            raise ShipmillError(f"#{number}: a closer the read doesn't take: {closer!r}")
+    at = stamp(moment).astimezone(UTC) if moment else None
+    return CloseEvent(at, login(event.get("actor")), pull, commit)
 
 
 def issue_fields(native: bool, blocking: bool = True) -> str:
@@ -431,8 +468,9 @@ def issue_facts(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | N
     author, `Serves:` goal, the items it waits on (its blocked-by relations and what its
     marks record, item_depends, whatever their state), its parent, sub-issues and the pull requests that
     close it whole, the pull requests of its repo its timeline links (#2920), each comment's
-    remark, its assignees and its milestone (#2922). No body or comment text, no state and no
-    trust. D-62: where the --bot-login names the App, only the App's text is shipmill's own"""
+    remark, its assignees and its milestone (#2922), and a closed one's last close where the read
+    asked it (CLOSE_EVENT, #4076). No body or comment text, no state and no trust. D-62: where the
+    --bot-login names the App, only the App's text is shipmill's own"""
     app = app_of(bot_login)
     ref = ItemRef("/".join(repo), int(issue["number"]))
     whole_thread(issue, repo)
@@ -463,6 +501,7 @@ def issue_facts(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | N
         assignees=tuple(str(n["login"]) for n in (issue.get("assignees") or {}).get("nodes", [])),
         milestone=(issue.get("milestone") or {}).get("title"),
         closed_as=None if open_ or not issue.get("stateReason") else Closed(issue["stateReason"]),
+        close=None if open_ or CLOSE_FIELD not in issue else last_close(issue[CLOSE_FIELD]["nodes"], ref.number),
         child_count=child_count(issue, children),
         body=body_facts(issue, repo, app),
         blocking=tuple(r for r in open_blocking(issue) if r != ref),

@@ -21,7 +21,7 @@ from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.source import Known, Unread
 from shipmill.domain.items.triage_text import moment_or_none, node_labels
 from shipmill.domain.reference import ItemRef
-from shipmill.forge.item_facts import NATIVE_FIELDS, body_facts, issue_facts, remarks
+from shipmill.forge.item_facts import NATIVE_FIELDS, body_facts, issue_facts, last_close, remarks
 from shipmill.forge.repo_reads import Execute
 from shipmill.forge.triage_queries import states_query
 
@@ -157,24 +157,9 @@ def readable_facts(issue: dict[str, Any], repo: tuple[str, str], bot_login: str 
 def close_event(issue: Mapping[str, Any]) -> CloseEvent | None:
     """#2921: a closed issue's last close from the closed issues' read, never its closer's
     message: when, who (as login() spells it), and the pull request or commit that closed it;
-    None when the read gave no close event"""
-    events = issue["timelineItems"]["nodes"]
-    if not events:
-        return None
-    event = events[0]
-    moment = event.get("createdAt")
-    closer = event.get("closer")
-    pull = commit = None
-    if closer is not None:
-        kind = closer.get("__typename")
-        if kind == "PullRequest":
-            pull = int(closer["number"])
-        elif kind == "Commit" and isinstance(closer.get("abbreviatedOid"), str):
-            commit = closer["abbreviatedOid"]
-        else:
-            raise ShipmillError(f"#{issue['number']}: a closer the read doesn't take: {closer!r}")
-    at = timestamp(moment).astimezone(UTC) if moment else None
-    return CloseEvent(at, login(event.get("actor")), pull, commit)
+    None when the read gave no close event; item_facts.last_close reads it (#4076), with the
+    triage read's own timestamp"""
+    return last_close(issue["timelineItems"]["nodes"], issue["number"], timestamp)
 
 
 def closed_facts(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | None = None) -> ItemFacts:
