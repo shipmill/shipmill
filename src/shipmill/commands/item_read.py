@@ -11,10 +11,10 @@ import functools
 import json
 import os
 import sys
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Self
+from typing import Any, Self
 
 from shipmill import policy
 from shipmill.domain import author as author_rules
@@ -26,8 +26,10 @@ from shipmill.domain.items.goal import DirectionReads
 from shipmill.domain.items.graph import ItemGraph
 from shipmill.domain.items.item import ItemFacts
 from shipmill.domain.items.item_rules import RuleReads, TriageRules
+from shipmill.domain.items.listing import Listing
 from shipmill.domain.items.repo_reads import Answer
-from shipmill.domain.items.source import AS_IS
+from shipmill.domain.items.source import AS_IS, Known
+from shipmill.domain.items.stacked import OpenHeads, listing_heads
 from shipmill.domain.items.state import Derivation, Rules
 from shipmill.domain.items.verdict import BaseHead
 from shipmill.domain.reference import ItemRef
@@ -46,6 +48,7 @@ from shipmill.host.git import Git
 from shipmill.host.installed import source_checkout
 from shipmill.host.origin_head import kept_folder
 from shipmill.host.plugin_pin import verdict_rules
+from shipmill.ops import status_items
 from shipmill.ops.item_answer import (
     ItemStore,
     Limits,
@@ -335,6 +338,131 @@ def triage_rules(
         )
 
     return rules_of
+
+
+class Unkept(ShipmillError):
+    """#4040: a read the item cache keeps no answer of, which status doesn't make"""
+
+
+class KeptOnly:
+    """#4040 (S-009-69): `domain.RepoReads` for rules that read only what the item cache keeps, as `status` derives
+    with them: each read of GitHub refuses, so `KeptRepoReads` over it serves a kept answer and makes no call. The
+    direction is the checkout's, a git read, as `items show` reads it"""
+
+    def __init__(self, direction: Callable[[], Answer]) -> None:
+        self._direction = direction
+
+    @staticmethod
+    def _unkept(what: str) -> ShipmillError:
+        return Unkept(f"the item cache keeps no answer for {what}, and status reads none from GitHub")
+
+    def tags(self, repo: str, before: str | None = None, *, max_age: dt.timedelta) -> Answer:
+        raise self._unkept(f"{repo}'s tags")
+
+    def compare(self, repo: str, base: str, head: str, *, max_age: dt.timedelta) -> tuple[str, ...] | None:
+        raise self._unkept(f"{repo}'s files between {base} and {head}")
+
+    def direction_history(self, repo: str, *, max_age: dt.timedelta) -> tuple[dt.datetime, str] | None:
+        raise self._unkept(f"{repo}'s direction history")
+
+    def decided(self, repo: str, now: dt.datetime, *, max_age: dt.timedelta) -> Sequence[Answer]:
+        raise self._unkept(f"{repo}'s decided pull requests")
+
+    def direction(self, repo: str, *, max_age: dt.timedelta) -> Answer | None:
+        return self._direction()
+
+    def viewer(self, *, max_age: dt.timedelta) -> str:
+        raise self._unkept("the host's login")
+
+    def app(self, *, max_age: dt.timedelta) -> str | None:
+        raise self._unkept("the App's login")
+
+
+def unkept_query(query: str, variables: dict[str, str | int]) -> dict[str, Any]:
+    """#4040: the GraphQL read of rules that read only what the item cache keeps, which refuses"""
+    raise Unkept("the item cache keeps no answer for this read, and status reads none from GitHub")
+
+
+class KeptWork(LiveWork):
+    """#4040: `LiveWork` over reads that serve only what the item cache keeps. A plan it keeps no answer of refuses, as
+    a spec's read does, where `LiveWork` says so and reads the issue held: `items show` reads that plan from GitHub, so
+    status places no item by a read it didn't make (S-009-66)"""
+
+    def plan_state(self, repo: str, number: int, maintainers: frozenset[str]) -> str | None:
+        try:
+            return self.plan(self.run, repo, number, maintainers)
+        except Unkept:
+            raise
+        except ShipmillError:
+            return super().plan_state(repo, number, maintainers)
+
+
+def kept_rules(
+    settings: ReadSettings,
+    top: Path,
+    repo: str,
+    cache: Cache,
+    bot: str | None,
+    roles: Sequence[str],
+    listing: Listing,
+    say: Callable[[str], object],
+    direction: Callable[[Path], Answer] = checkout_direction,
+) -> TriageRules:
+    """#4040: the rules `triage_rules` sets for `items show`, from the same settings, with the roles (as `--role`
+    flags) and App login `status` reads by, the kept listing's holds and its open pull requests' heads (#4035), over
+    reads that serve only what the item cache keeps (`KeptOnly`). The merge gate's review read, which reads GitHub,
+    isn't asked (`status_facts.reviewed_place`)"""
+    table = role_table.parsed(list(roles)) if roles else None
+    land = settings.land
+    if land is Autonomy.ACT and held_of(listing):  # D-15, as the kept listing's hold issues say
+        land = Autonomy.PROPOSE
+    answers = RuleReads(
+        KeptRepoReads(cache, KeptOnly(lambda: direction(top))),
+        KeptWork(StoredReads(cache, AS_IS).through(unkept_query), read_plan_state, say),
+        lambda tag: STABLE_TAG.match(tag) is not None,
+        (top / DIRECTION).is_file(),
+        AS_IS,
+        checkout.TagDiffs(top),
+    )
+    rules = TriageRules(
+        settings.triage.setup(repo, bot, table),
+        answers,
+        dt.timedelta(hours=settings.retry_hours),
+        None if land is None else land.value,
+    )
+    heads = listing_heads(listing)
+    return rules.stacked_by(lambda of: heads if of.casefold() == repo.casefold() else OpenHeads())
+
+
+def cached_readings(
+    folder: Path,
+    top: Path,
+    repo: str,
+    listing: Listing,
+    bot: str | None,
+    settings: ReadSettings,
+    roles: Sequence[str],
+    clock: Callable[[], dt.datetime],
+    mounts: str,
+    say: Callable[[str], object],
+) -> dict[int, status_items.CachedReading]:
+    """#4040 (S-009-66): each open item of the kept listing as `items show` derives it, from the facts the item cache
+    in folder keeps of it and of what it reaches, the gate's record there (`tick.json`, `handed.json`) and the clock,
+    read as it is, with no GitHub call (D-211, S-009-69). A cache that can't open, or rules that ask for what it
+    doesn't keep, raise a ShipmillError; what the rules say beside goes to say"""
+    cache = Cache(folder, NoReads(), clock, listed_mounts=mounts, login=lambda: bot)
+    try:
+        if cache.mode is Mode.NONE:
+            raise ShipmillError(f"the item cache can't open: {cache.why}")
+
+        def known_of(refs: Sequence[ItemRef]) -> dict[ItemRef, Known]:
+            return {ref: found for ref in refs if (found := cache.known(ref)) is not None}
+
+        known = status_items.gathered([ItemRef(repo, n) for n in sorted(listing.items)], known_of, bot)
+        rules = kept_rules(settings, top, repo, cache, bot, roles, listing, lambda said: say(said.strip()))
+        return status_items.readings(known, gate_record(folder, repo, True), clock(), rules, repo, bot)
+    finally:
+        cache.close()
 
 
 def rules_login(rules: Rules) -> str | None:

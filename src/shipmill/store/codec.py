@@ -61,8 +61,9 @@ from shipmill.store import verdict_row
 # login and extraction version an items row's facts were extracted with (#3098, S-158-31); 26 a goal
 # row's end as its typed fields, its date and reason (spec 166 build 4, M-1); 27 an issue's +1 logins
 # and what it blocks (spec 165, S-165-4, S-165-5); 28 a hash of each ask a question names (S-160-18, S-171-46);
-# 29 drops an issue's +1 logins (D-262); 30 a pull request's goals, as its plan names them (#3992)
-SCHEMA = 30
+# 29 drops an issue's +1 logins (D-262); 30 a pull request's goals, as its plan names them (#3992); 31 when
+# shipmill's own write last changed a row, `written_at` (#4040)
+SCHEMA = 31
 # S-158-31: the version of how a read's facts are extracted (the triage read's issue_facts and
 # pull_facts, the markers they keep), raised by a change to it SCHEMA's fingerprint can't see; a
 # row of another version is read again, the file kept for the version that wrote it; 2 pages an
@@ -321,8 +322,9 @@ def texts_of(
     return found
 
 
-def encode(facts: ItemFacts, read_at: dt.datetime) -> Encoded:
-    """Spec 158: an item's facts as its rows (Encoded)"""
+def encode(facts: ItemFacts, read_at: dt.datetime, written_at: dt.datetime | None = None) -> Encoded:
+    """Spec 158: an item's facts as its rows (Encoded); written_at, #4040: when shipmill's own write changed them
+    after read_at, None for facts as read"""
     pull = facts.pull
     rest = {
         "ref": str(facts.ref),
@@ -359,6 +361,7 @@ def encode(facts: ItemFacts, read_at: dt.datetime) -> Encoded:
         "closed_at": facts.closed_at,
         "project": None if facts.project is None else str(facts.project),
         "read_at": stamp(read_at),
+        "written_at": None if written_at is None else stamp(written_at),
         "facts": json.dumps(rest, sort_keys=True),
     }
     seen: dict[LinkKind, int] = {}
@@ -455,14 +458,16 @@ def parsed(
         body=None if body is None else body.body,
         blocking=tuple(ItemRef.parse(r) for r in rest["blocking"]),
     )
-    return Known(facts, moment(row["read_at"], "read_at"))
+    # #4040: a row with no written_at, one a read wrote or one of a record without the column, is as read
+    written = dict(row).get("written_at")  # a sqlite3.Row's `in` reads its values, not its columns
+    return Known(facts, moment(row["read_at"], "read_at"), None if written is None else moment(written, "written_at"))
 
 
 TABLES = (
     "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS items (key TEXT PRIMARY KEY, repo TEXT NOT NULL, kind TEXT NOT NULL,"
     " open INTEGER NOT NULL, title TEXT, updated_at TEXT, closed_at TEXT, project TEXT,"
-    " read_at TEXT NOT NULL, facts TEXT NOT NULL, login TEXT, extraction INTEGER NOT NULL)",
+    " read_at TEXT NOT NULL, written_at TEXT, facts TEXT NOT NULL, login TEXT, extraction INTEGER NOT NULL)",
     "CREATE INDEX IF NOT EXISTS items_repo ON items (repo, open)",
     "CREATE TABLE IF NOT EXISTS links (src TEXT NOT NULL, dst TEXT NOT NULL, kind TEXT NOT NULL,"
     " seq INTEGER NOT NULL, dst_ref TEXT NOT NULL, PRIMARY KEY (src, kind, seq))",

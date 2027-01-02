@@ -83,6 +83,7 @@ FINGERPRINT = {
     28: "31d322a12a95a80d9630e2cf140e93d3a85e9ffc21e34b2f2a87f9c2ad046b1e",  # #3514: a question's asks
     29: "d0a9f91fd27c583fa6630427bab925fb85e44eb0dcbc97d92d764274ae9b9ad4",  # #3922: no accepted_by
     30: "1406ca8b97718adabc5cb5bbfd4edc6ea95974b443781956d701e4bc4656b351",  # #3992: a pull request's goals
+    31: "da693ad9ee5da4e9a119bc4d116087d2488a6feac25ae6f2c2cffdff3a55bbf9",  # #4040: a row's written_at
 }
 
 
@@ -254,10 +255,12 @@ def test_s158_2_a_row_holds_the_facts_alone(tmp_path: Path, cache: Cache, forge:
     rest = json.loads(row["facts"])
     assert columns == {"key", "repo", "kind", "open", "title", "updated_at", "closed_at", "project"} | {
         "read_at",
+        "written_at",  # #4040: when shipmill's own write last changed the row, no derived state
         "facts",
         "login",  # S-158-31: what its facts were extracted with, no trust verdict
         "extraction",
     }
+    assert row["written_at"] is None  # a read's row is as read
     assert not (columns | set(rest)) & DERIVED
     assert "comments" not in rest and "check" not in rest and "depends" not in rest  # S-160-18: no field per kind
     db = sqlite3.connect(tmp_path / "shipmill" / NAME)

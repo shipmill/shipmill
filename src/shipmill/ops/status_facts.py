@@ -8,12 +8,18 @@ newer, the rows are the full read's, in its order. What only a full read finds (
 stalled chains, environments, milestones and the like) stays as that read left it. #3920: the goals' report a
 later full `state watch` kept, the weekly retro's, replaces the full read's GOALS and PLANS rows, and a sweep
 older than it leaves them so.
+
+#4040 (S-009-66): over all of them, an open item's state as `items show` derives it from the item cache
+(`ops.status_items`), where the cache's facts of it are newer than the read that placed it and give another state.
+An issue then reads that state, and its rows are placed again from it; a pull request is set apart from the rows
+that named it, with the row its facts give (`PullPlace`). An item whose state is unchanged keeps what the walk
+recorded, its hand's retry included; one whose state changed keeps no row of its earlier state (S-009-67).
 """
 
 import dataclasses
 import datetime as dt
-from collections.abc import Callable, Collection, Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 
 from shipmill.domain.gate.gate_records import ago
 from shipmill.domain.gate.hand_items import ItemsNow, items_now
@@ -38,12 +44,14 @@ from shipmill.domain.gate.watch_tiers import SWEPT, TIERS, VETOED, hold_fix
 from shipmill.domain.items import label as label_names
 from shipmill.domain.items.agent_as_person import Flagged
 from shipmill.domain.items.item import ItemFacts, MergeState, PullFacts
-from shipmill.domain.items.item_rules import BODY_AT, facts_asked_at
+from shipmill.domain.items.item_rules import BODY_AT, STATE_ROWS, facts_asked_at
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label_registry import READY, UPGRADE
 from shipmill.domain.items.listing import Listed
 from shipmill.domain.items.triage_rows import row_fields
 from shipmill.domain.items.triage_shown import TriageRow
+from shipmill.domain.reference import ItemRef
+from shipmill.ops.status_items import CachedReading
 from shipmill.policy.agents import Filler
 
 HOLD = "HOLD"
@@ -94,9 +102,31 @@ class Part:
         return {"part": self.name, "at": None if self.at is None else self.at.isoformat()}
 
 
+TO_MERGE = "PRS_PARKED TO_MERGE"
+WITH_PERSON = "PRS_PARKED WITH_PERSON"
+WAITS_ON = "PRS_PARKED WAITS_ON"
+AGENT_DRAFT = "AGENT_DRAFT"
+AGENT_DRAFT_HELD = "AGENT_DRAFT_HELD"
+DRAFT = "DRAFT"  # #4040: a person's draft, theirs until marked ready (D-67), which no row of the watch names
+LAND_ROWS = frozenset({PRS_OPEN, "LAND_DUE", LAND_QUEUED, VETOED})  # a pull request in no waiting row
+
+
+@dataclass(frozen=True, slots=True)
+class PullPlace:
+    """#4040: an open pull request set apart from the rows, placed by the row its cached facts give (S-009-66): one
+    of the waiting rows `items show` reads (NEEDS_DECISION, UNTRUSTED, AGENT_DRAFT_HELD, or PRS_PARKED's WITH_PERSON
+    and WAITS_ON), AGENT_DRAFT for the App's own draft, DRAFT for a person's, else PRS_OPEN, to land, as one the rows
+    don't park TO_MERGE is (`reviewed_place`); with what it waits on and whom, as @login"""
+
+    row: str
+    waits: tuple[ItemRef, ...] = ()
+    people: tuple[str, ...] = ()
+
+
 @dataclass(frozen=True, slots=True)
 class Shown:
-    """The facts put together, each part with its age, and the open items no kept read has placed yet"""
+    """The facts put together, each part with its age, the open items no kept read has placed yet, and the open pull
+    requests placed by their cached facts instead of a row (#4040)"""
 
     rows: tuple[WatchRow, ...]
     issues: tuple[TriageRow, ...]
@@ -106,6 +136,7 @@ class Shown:
     unplaced: tuple[int, ...] = ()
     goals_at: dt.datetime | None = None  # #3993: when the goals' report its rows give was read
     trusted_only: bool = False  # #4027: the issues' read gives each outsider's as UNTRUSTED
+    apart: Mapping[int, PullPlace] = field(default_factory=dict)
 
     @property
     def partial(self) -> bool:
@@ -333,14 +364,19 @@ def placed_issues(
     return put(put(rows, {ISSUES}, [*acted, *unsplit]), {HELD_ISSUES}, held), found
 
 
+def asked_in(walked: Sequence[WatchRow]) -> dict[int, str]:
+    """The state a walk's tier 4 read each question it names in: one it hands, says waits, or vetoed"""
+    found = decided_in(walked) | dict.fromkeys(named(walked, NEEDS_DECISION), NEEDS_DECISION)
+    return found | dict.fromkeys(named(walked, VETOED), VETOED)
+
+
 def asked_over(
     issues: Sequence[TriageRow], walked: Sequence[WatchRow], trusted: Collection[int], listed: Open | None
 ) -> tuple[TriageRow, ...]:
     """issues with what a newer walk's tier 4 read of the questions: one it hands, or says waits, is in that
     state. One it no longer names has left the state it had, for one no read has placed yet, so it goes. An
     issue the gate isn't known to trust is one tier 4 leaves out, so its state stays"""
-    found = decided_in(walked) | dict.fromkeys(named(walked, NEEDS_DECISION), NEEDS_DECISION)
-    found |= dict.fromkeys(named(walked, VETOED), VETOED)
+    found = asked_in(walked)
     placed: list[TriageRow] = []
     for issue in issues:
         state = found.get(issue.number)
@@ -381,10 +417,149 @@ def items_of(
     return items_now(rows, issues, {p.number: p.maintainer for p in pulls}, lambda: [str(m) for m in maintainers()])
 
 
-def together(repo: str, kept: Kept, tag: str | None = None) -> Shown:
+def after(changed_at: dt.datetime, placed_at: dt.datetime | None) -> bool:
+    """#4040: whether facts that last changed at changed_at, read or written through by shipmill since, are newer
+    than the read that placed an item, at placed_at, None for none"""
+    return placed_at is None or changed_at > placed_at
+
+
+def cached_issue(reading: CachedReading, before: TriageRow | None, title: str) -> TriageRow:
+    """#4040: an open issue as its cached reading gives it, with the fields of its state's row and the holder its
+    own reading gives, as the triage read's row holds it; what it waits on comes from its facts. Its title and parent
+    stay those of the read before, which no state changes"""
+    state = reading.state or ""
+    blocked = tuple(str(r) for r in reading.blocked_by)
+    depends = tuple(str(r) for r in reading.waits if str(r) not in blocked)
+    row = {
+        "number": reading.number,
+        "state": state,
+        "title": title if before is None else before.title,
+        "note": reading.note,
+        **row_fields(state),
+        "holder": reading.held_by.value,
+        "parent": None if before is None else before.parent,
+        "assignees": list(reading.assignees) if state == "WITH_PERSON" else None,
+        "blocked_by": list(blocked) or None,
+        "depends": list(depends) or None,
+    }
+    return TriageRow.of(row)
+
+
+def cached_issues(
+    issues: Sequence[TriageRow],
+    cached: Mapping[int, CachedReading],
+    listed: Open,
+    placed_at: Callable[[int], dt.datetime | None],
+) -> tuple[TriageRow, ...]:
+    """#4040 (S-009-66): issues with each open one's state as the item cache gives it, where its facts there are
+    newer than the read that placed it (placed_at) and give another state, and with the listed open issues no read
+    placed that the cache keeps. A state no triage row has leaves the issue as the read placed it"""
+    items = listed.listing.items
+    found: list[TriageRow] = []
+    for issue in issues:
+        reading = cached.get(issue.number)
+        if (
+            reading is None
+            or reading.kind is not Kind.ISSUE
+            or of_closed(issue)
+            or reading.state == issue.state
+            or reading.state not in STATE_ROWS
+            or not after(reading.changed_at, placed_at(issue.number))
+        ):
+            found.append(issue)
+            continue
+        found.append(cached_issue(reading, issue, issue.title))
+    seen = {i.number for i in issues}
+    for number, reading in sorted(cached.items()):
+        listed_one = items.get(number)
+        if number in seen or listed_one is None or listed_one.kind is not Kind.ISSUE:
+            continue
+        if reading.kind is Kind.ISSUE and reading.state in STATE_ROWS:
+            found.append(cached_issue(reading, None, listed_one.title))
+    return tuple(found)
+
+
+def pull_row_of(rows: Sequence[WatchRow], number: int) -> str | None:
+    """#4040: the row the rows place an open pull request in, as `status` reads them: a waiting row, PRS_OPEN for one
+    of the rows that land it (LAND_ROWS), or None for none"""
+    for state in (NEEDS_DECISION, UNTRUSTED, AGENT_DRAFT_HELD, AGENT_DRAFT):
+        if number in named(rows, state):
+            return state
+    for row in rows:
+        if row.state != PRS_PARKED:
+            continue
+        if number in row.to_merge:
+            return TO_MERGE
+        if any(n == number for n, _ in row.people):
+            return WITH_PERSON
+        if any(n == number for n, _ in row.waits):
+            return WAITS_ON
+    landing = {row.subject for row in rows if row.state in ("LAND_DUE", LAND_QUEUED)}
+    if any(number in named(rows, state) for state in (PRS_OPEN, VETOED)) or f"#{number}" in landing:
+        return PRS_OPEN
+    return None
+
+
+def pull_place(reading: CachedReading) -> PullPlace:
+    """#4040: where an open pull request's cached reading puts it: its waiting row, else a draft's, else to land"""
+    row = reading.state
+    if row is None:
+        row = (AGENT_DRAFT if reading.by_app else DRAFT) if reading.draft else PRS_OPEN
+    return PullPlace(row, reading.waits, tuple(f"@{login}" for login in reading.assignees))
+
+
+def reviewed_place(place: PullPlace, row: str | None) -> PullPlace:
+    """#4040: where a pull request goes by its cached reading, with TO_MERGE only where the rows give it too: that
+    reading doesn't ask the merge gate whether a session must review it first, which takes GitHub calls, and status
+    lists to merge only what the watch places in TO_MERGE (D-239), so one the rows don't is to land, as an unlabelled
+    one is"""
+    if place.row == TO_MERGE and row != TO_MERGE:
+        return dataclasses.replace(place, row=PRS_OPEN)
+    return place
+
+
+def numbers_in(rows: Sequence[WatchRow]) -> set[int]:
+    """Every item number the rows name, in a list or as their subject"""
+    found: set[int] = set()
+    for row in rows:
+        found |= {*row.named, *row.to_merge, *(n for n, _ in row.people), *(n for n, _ in row.waits)}
+        found |= {n for n, _ in row.heads}
+        number = row.subject.removeprefix("#")
+        found |= {int(number)} if number.isdecimal() else set()
+    return found
+
+
+def set_apart(
+    rows: Sequence[WatchRow],
+    cached: Mapping[int, CachedReading],
+    listed: Open,
+    placed_at: Callable[[int], dt.datetime | None],
+    repo: str,
+) -> tuple[list[WatchRow], dict[int, PullPlace]]:
+    """#4040 (S-009-66, S-009-67): the rows less each open pull request whose cached facts are newer than the read
+    that placed it (placed_at; any, for one no row names) and give it another row, and where each of those goes"""
+    apart: dict[int, PullPlace] = {}
+    for number in sorted(listed.requests):
+        reading = cached.get(number)
+        if reading is None or reading.kind is not Kind.PULL:
+            continue
+        row = pull_row_of(rows, number)
+        if row is not None and not after(reading.changed_at, placed_at(number)):
+            continue
+        place = reviewed_place(pull_place(reading), row)
+        if place.row != row:
+            apart[number] = place
+    if not apart:
+        return list(rows), apart
+    keep = numbers_in(rows) - set(apart)
+    return [left for row in rows for left in pruned(row, keep, repo)], apart
+
+
+def together(repo: str, kept: Kept, tag: str | None = None, cached: Mapping[int, CachedReading] | None = None) -> Shown:
     """The facts of repo from what this host keeps; tag is the newest version tag there was at the walk, the
-    one it checked on PyPI. Refused without a read that placed the issues (`Kept.answers`), as there is
-    nothing to answer from"""
+    one it checked on PyPI; cached: each open item's reading from the item cache (#4040, `ops.status_items`), which
+    places it where it is newer than the read that did. Refused without a read that placed the issues
+    (`Kept.answers`), as there is nothing to answer from"""
     if not kept.answers:
         raise ValueError(f"{repo}: this host keeps no read of the issues to answer from")
     report = kept.report
@@ -422,14 +597,22 @@ def together(repo: str, kept: Kept, tag: str | None = None) -> Shown:
         placed_now = {i.number for i in readings.issues}  # one reopened since is an open issue again
         closed = (i for i in before if of_closed(i) and i.number not in placed_now)
         issues, issues_at = (*readings.issues, *closed), readings.at
-    if 4 in tiers and newer(walk, issues_at) is not None:
+    by_walk: set[int] = set()  # #4040: the issues the walk's questions placed, at its time
+    asked_by_walk = asked_in(walked) if 4 in tiers else {}  # #4040: the questions, of both, the walk placed
+    if walk is not None and 4 in tiers and newer(walk, issues_at) is not None:
         read = () if kept.readings is None else kept.readings.issues
         trusted = {i.number for i in read if i.state != UNTRUSTED}
+        earlier = {i.number: i for i in issues}
         issues = asked_over(issues, walked, trusted, listed)
+        # one it names in the state triage gave is placed by the walk too, at the walk's time
+        by_walk = {i.number for i in issues if earlier.get(i.number) != i or i.number in asked_by_walk}
     current = newer(listed, issues_at)
     if current is not None:
         open_now = current.listing.items
         issues = tuple(i for i in issues if of_closed(i) != (i.number in open_now))
+    if cached and listed is not None:
+        walk_at = None if walk is None else walk.at
+        issues = cached_issues(issues, cached, listed, lambda n: walk_at if n in by_walk else issues_at)
     if readings is not None or issues != before or tiers & ASKED_TIERS:
         owned = frozenset() if listed is None else listed.labelled(UPGRADE)
         placed_rows, placed = placed_issues(repo, rows, issues, owned)
@@ -446,12 +629,17 @@ def together(repo: str, kept: Kept, tag: str | None = None) -> Shown:
         rows = put(rows, {NEEDS_DECISION}, shared_rows(repo, (), [*placed.waiting, *asked], ()))
 
     unplaced: tuple[int, ...] = ()
+    apart: dict[int, PullPlace] = {}
+    if cached and listed is not None:  # #4040: a pull request's rows are the walk's tier 3's, else the full read's
+        pulls_at = walk.at if walk is not None and 3 in tiers else full
+        walk_at = None if walk is None else walk.at  # and its question tier 4's, where the walk named it
+        rows, apart = set_apart(rows, cached, listed, lambda n: walk_at if n in asked_by_walk else pulls_at, repo)
     if listed is not None:
         before_pulls = {p.number: p for p in pulls}
         numbers = sorted(listed.requests, reverse=True)
         items = listed.listing.items
         pulls = tuple(pull_of(items[n], listed.pulls.get(n), before_pulls.get(n), full) for n in numbers)
-        seen = {i.number for i in issues} | {*before_pulls} | requests_in(rows)
+        seen = {i.number for i in issues} | {*before_pulls} | requests_in(rows) | set(apart)
         seen |= {n for row in rows if row.state in (HOLD, "UPGRADE_PENDING") for n in items if row.subject == f"#{n}"}
         unplaced = tuple(sorted(n for n in items if n not in seen))
     parts = [
@@ -464,4 +652,4 @@ def together(repo: str, kept: Kept, tag: str | None = None) -> Shown:
     people = None if report is None else report.people
     goals_at = full if goals is None else goals.at
     told = readings is not None and readings.trusted_only
-    return Shown(tuple(rows), tuple(issues), pulls, people, tuple(parts), unplaced, goals_at, told)
+    return Shown(tuple(rows), tuple(issues), pulls, people, tuple(parts), unplaced, goals_at, told, apart)

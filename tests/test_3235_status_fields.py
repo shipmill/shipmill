@@ -107,7 +107,7 @@ def test_s009_32_a_pull_request_is_placed_by_the_row_that_names_it() -> None:
         15: "person None",  # a draft in no row of the watch
         16: "you merge",
     }
-    assert found.unplaced == 1  # #17, in no row of the watch
+    assert found.unplaced.total == 1  # #17, in no row of the watch
     assert [w.title for w in found.next.items] == ["pull 8", "pull 9"]
 
 
@@ -138,14 +138,14 @@ def test_s009_32_a_hold_and_a_goal_plan_are_items_too() -> None:
 # proves: S-009-37
 def test_s009_32_an_item_no_kept_read_placed_says_so_and_invents_no_state() -> None:
     found = report(facts(titles={30: "new"}, unplaced={30: Kind.ISSUE, 31: Kind.PULL}, pulls=[pull(31)]))
-    assert (where(found), found.unplaced, found.complete) == ({}, 2, False)
+    assert (where(found), found.unplaced.total, found.complete) == ({}, 2, False)
 
 
 # proves: S-009-37
 def test_s009_32_an_item_a_newer_row_names_is_placed_by_it_though_triage_has_not_read_it() -> None:
     row = made("INCIDENT_OPEN", "#30", "production is down", "see it")
     found = report(facts(row, titles={30: "down"}, unplaced={30: Kind.ISSUE}))
-    assert found.next.items == (Work(ref(30), "down", WorkKind.TRIAGE, TakenBy.GATE),) and found.unplaced == 0
+    assert found.next.items == (Work(ref(30), "down", WorkKind.TRIAGE, TakenBy.GATE),) and found.unplaced.total == 0
 
 
 # proves: S-009-37
@@ -214,7 +214,7 @@ def test_s009_32_the_kept_facts_give_every_item_with_no_read_more(tmp_path: Path
     assert (asks["ref"], asks["title"], asks["action"]) == (f"{REPO}#5", "title 5", "answer")
     kinds = {w["ref"]: (w["kind"], w["taken_by"]) for w in answer["next"]["items"] if w["ref"] is not None}
     assert kinds == {f"{REPO}#4": ("triage", "gate"), f"{REPO}#3": ("verify", "gate")}
-    assert (answer["unplaced"], answer["complete"]) == (1, False)  # #40, which no kept read has placed
+    assert (answer["unplaced"]["total"], answer["complete"]) == (1, False)  # #40, which no kept read has placed
     assert answer["releases"] == "problem"
     assert [p["what"].rsplit(" ", 1)[1] for p in answer["machinery"]["problems"]] == ["https://x/runs/1"]
 
@@ -251,7 +251,7 @@ def test_3235_a_live_read_takes_a_pull_requests_title_from_its_one_list_and_keep
         return subprocess.CompletedProcess(cmd, 0, json.dumps([raw]), "") if cmd[1] == "pr" else done
 
     answer = shipmill(replace(given, gh=gh), "--repo", str(root), "status", "--fresh", "--json").answer
-    assert (answer["unplaced"], answer["waits_on_you"]["by_action"]) == (0, {"do": 1})  # the gate has no App
+    assert (answer["unplaced"]["total"], answer["waits_on_you"]["by_action"]) == (0, {"do": 1})  # the gate has no App
     assert [(i["ref"], i["title"], i["kind"]) for i in answer["next"]["items"]] == [(f"{REPO}#8", "land me", "land")]
     assert sum(cmd[1:3] == ["pr", "list"] for cmd in reads.gh) == 1
     kept = json.loads((state / REPORT).read_text(encoding="utf-8"))

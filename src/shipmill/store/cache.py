@@ -475,7 +475,8 @@ class Cache:
         """S-158-32, S-158-34, S-158-35: follow shipmill's own writes in one transaction. Each item
         a change names: its row, when one of this cache's login and extraction version holds it and
         every change of the item applies (`model.apply_change`), is rewritten with the facts they
-        give, its `read_at` and `updated_at` kept; a filed issue gets its row when the answer gave
+        give, its `read_at` and `updated_at` kept and its `written_at` the write's time (#4040: when
+        the row last changed, which a read's row has none of); a filed issue gets its row when the answer gave
         every fact a full read extracts (`model.created_facts`); any other row is dropped. Either
         way a tombstone is left as `forget` leaves one (S-158-29), and a pull request's verdict goes.
         Each kept listing follows the changes or is dropped (`follow`). The items whose rows it
@@ -505,7 +506,7 @@ class Cache:
                 )
                 if facts is None:
                     continue
-                insert(db, encode(facts, read_at), identity)
+                insert(db, encode(facts, read_at, at), identity)
                 written.add(ref)
             for row in db.execute("SELECT key, read_at, answer FROM answers").fetchall():
                 listed = listing_repo(str(row["key"]))

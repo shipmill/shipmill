@@ -238,7 +238,7 @@ def test_s041_14_cycle_and_malformed_depends_are_triage_actions_in_the_watch_sta
     found = report(facts(issues=parse_issues(listed)))
     to_triage = [Work(ItemRef(STATUS_REPO, n), "t", WorkKind.TRIAGE, TakenBy.GATE) for n in (3, 4)]
     assert list(found.next.items) == to_triage
-    assert (found.waits_on_others.total, found.unplaced) == (0, 0)
+    assert (found.waits_on_others.total, found.unplaced.total) == (0, 0)
 
 
 def test_s041_15_ship_watch_reports_one_chain_cycle_per_loop_through_another_repo(

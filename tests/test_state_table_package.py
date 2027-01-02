@@ -91,11 +91,11 @@ def test_s127_7_the_pictures_issue_groups_are_unchanged(state: str) -> None:
     places += [f"waits_on_others {wait.on}" for wait in found.waits_on_others.items]
     places += [f"next {work.kind}" for work in found.next.items]
     if state == "AUTHOR_UNKNOWN":  # #4027: no group says who holds it, and `unread` says why
-        assert (places, found.folded, found.unplaced) == ([], 0, 1)
+        assert (places, found.folded, found.unplaced.total) == ([], 0, 1)
         return
     expected = STATE_PLACES.get(state) or BUCKET_PLACES[PINNED[state]]
     assert places == [expected]  # one group, once
-    assert (found.folded, found.unplaced) == (0, 0)
+    assert (found.folded, found.unplaced.total) == (0, 0)
 
 
 @pytest.mark.parametrize(
