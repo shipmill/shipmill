@@ -174,11 +174,16 @@ CLOSE_EVENT = (
 
 
 def last_close(
-    events: Sequence[Mapping[str, Any]], number: object, stamp: Callable[[str], dt.datetime] = timestamp
+    events: Sequence[Mapping[str, Any]],
+    number: object,
+    stamp: Callable[[str], dt.datetime] = timestamp,
+    projects: bool = False,
 ) -> CloseEvent | None:
     """#2921: an issue's last close from its read's close events (the newest alone): when (by stamp),
     who (as login() spells it), and the pull request or commit that closed it, never its closer's
-    message; None when the read gave no close event. A closer it doesn't take raises"""
+    message; None when the read gave no close event. With projects, a project's workflow as closer
+    (GitHub's Closer union holds ProjectV2) is a close by neither (#4077 review). A closer it doesn't
+    take raises"""
     if not events:
         return None
     event = events[0]
@@ -191,7 +196,7 @@ def last_close(
             pull = int(closer["number"])
         elif kind == "Commit" and isinstance(closer.get("abbreviatedOid"), str):
             commit = closer["abbreviatedOid"]
-        else:
+        elif not (projects and kind == "ProjectV2"):
             raise ShipmillError(f"#{number}: a closer the read doesn't take: {closer!r}")
     at = stamp(moment).astimezone(UTC) if moment else None
     return CloseEvent(at, login(event.get("actor")), pull, commit)
@@ -501,7 +506,9 @@ def issue_facts(issue: dict[str, Any], repo: tuple[str, str], bot_login: str | N
         assignees=tuple(str(n["login"]) for n in (issue.get("assignees") or {}).get("nodes", [])),
         milestone=(issue.get("milestone") or {}).get("title"),
         closed_as=None if open_ or not issue.get("stateReason") else Closed(issue["stateReason"]),
-        close=None if open_ or CLOSE_FIELD not in issue else last_close(issue[CLOSE_FIELD]["nodes"], ref.number),
+        close=None
+        if open_ or CLOSE_FIELD not in issue
+        else last_close(issue[CLOSE_FIELD]["nodes"], ref.number, projects=True),
         child_count=child_count(issue, children),
         body=body_facts(issue, repo, app),
         blocking=tuple(r for r in open_blocking(issue) if r != ref),

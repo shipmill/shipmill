@@ -356,6 +356,16 @@ def test_s162_31_the_item_caches_read_names_the_pull_request_that_closed_an_issu
     assert reopened.close is None and item_answer.closed_shown(reopened) is None
 
 
+def test_s162_31_an_issue_a_project_closed_reads_with_no_closing_pull_request() -> None:
+    """proves: S-162-31 (#4077 review): GitHub's Closer union holds ProjectV2 too (a project's
+    workflow closes an issue), so the item cache's read of such an issue still reads, its close
+    naming neither a pull request nor a commit, and `by` is null; before the close event was asked
+    such an issue read, and asking it doesn't make the item unreadable"""
+    facts, _ = read_closed("CLOSED", {"__typename": "ProjectV2"})
+    assert facts.close == CloseEvent(T0, "amy")
+    assert item_answer.closed_shown(facts) == items_graph.ClosedShown(items_graph.Outcome.COMPLETED, T0, None)
+
+
 def triaged(text: str, minute: int = 0) -> item.Remark:
     """A trusted author's triage verdict comment, as the cache keeps it"""
     at = T0 + dt.timedelta(minutes=minute)
