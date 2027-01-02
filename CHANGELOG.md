@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.474.1] - 2027-01-02
+
+### Fixed
+
+- Under `land = "propose"`, a `shipmill-ready` pull request based on another open pull request's branch is no longer given to the maintainer to merge: the watch, `status` and `items show` say it waits on that pull request, whose `frees` counts it, and give it back once it is retargeted to the default branch. A pull request into a branch no open pull request has as its head, such as a release branch, stays the maintainer's, and its `status` step names the branch it merges into (#4035)
+
 ## [0.474.0] - 2027-01-02
 
 ### Changed
@@ -6923,7 +6929,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.474.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.474.1...HEAD
+[0.474.1]: https://github.com/shipmill/shipmill/compare/v0.474.0...v0.474.1
 [0.474.0]: https://github.com/shipmill/shipmill/compare/v0.473.0...v0.474.0
 [0.473.0]: https://github.com/shipmill/shipmill/compare/v0.472.0...v0.473.0
 [0.472.0]: https://github.com/shipmill/shipmill/compare/v0.471.0...v0.472.0
