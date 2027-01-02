@@ -56,6 +56,66 @@ def cleared_by(state: str | None, note: str | None) -> str:
     return "" if pull is None else said.format(pull=pull)
 
 
+# #4045: what moves an issue in each state of the table when neither its walk reason nor its note
+# says (`cleared_by` gives nothing): every state names its own condition, and a test over the table
+# fails on a state missing here. `NO_STATE` is an issue read with no state at all
+NO_STATE = "a read that gives its state"
+STATE_NEEDS: Mapping[str, str] = MappingProxyType(
+    {
+        "MARKER_MALFORMED": "a triage pass that mends its malformed marker line",
+        "UNREAD": "a triage pass that reads the trusted text no reading is bound to",
+        "LEGACY": "a triage pass that writes its verdict in spec 160's markers",
+        "SUSPECT_CLOSE": "a triage pass that checks how it closed",
+        "VERIFY_CLOSED": "a run of its `## Check`",
+        "DONE_NOT_CLOSED": NOTE_LISTS["DONE_NOT_CLOSED"],
+        "DECIDED": "a triage pass that acts on the answer to its question",
+        "RELAY_REFUSED": "a triage pass on its relay out of the grammar",
+        "VETOED": "a triage pass on the veto of its decision",
+        "OFF_MILESTONE": "a triage pass that puts it in its feature's milestone",
+        "VERIFY_DUE": "a run of its `## Check`",
+        "CHECK_FAILED": "a triage pass on its failed `## Check`",
+        "ASSIGN_DUE": "its assignment to its role's users",
+        "HANDOFF_DUE": "its hand-off to its person",
+        "STALE_HANDOFF": "a new hand-off to its person",
+        "NO_ASSIGNEE": "an assignee or a role",
+        "UNBLOCKED": "a build: every wait of its implement verdict closed",
+        "HOLD_UNLINKED": "a link that records its hold",
+        "CYCLE": "a breaker of the cycle of waits it is on",
+        "SPEC_REFUSED": "a triage pass on its spec pull request that closed unmerged",
+        "REVISIT": "a triage pass that revisits its postponement",
+        "PARKED_DUE": "a triage pass: nothing new came for parked_days",
+        "DECLINE_RECHECK": "a triage pass that checks its won't fix again",
+        "OPPORTUNITY_CLOSED": "a triage pass: the opportunity it was grouped into closed",
+        "NEW": "its triage verdict: it waits to be triaged",
+        "NEEDS_PR": NOTE_LISTS["NEEDS_PR"],
+        "AGENT_DRAFT": "the App's draft that closes it landing",
+        "IN_PROGRESS": "its open pull request merging",
+        "AGENT_DRAFT_HELD": "the answer on the App's draft that closes it",
+        "WITH_PERSON": "its person's step",
+        "BLOCKED": "what it waits on closing",
+        "TRIAGED": "nothing known: no read names what would move it",
+        "POSTPONED": "its revisit",
+        "UPSTREAM_UNOWNED": "the maintainer linking or taking its upstream report",
+        "UPSTREAM": "the owning repo's fix of its upstream report",
+        "NEEDS_DECISION": "the maintainer's answer",
+        "PROPOSED": "the maintainer's answer to the proposal",
+        "INCIDENT": "a triage pass on the incident",
+        "AUTHOR_UNKNOWN": "a read that knows the App's login",
+        "UNTRUSTED": "the maintainer's trust in its author",
+    }
+)
+
+
+def state_needs(state: str | None) -> str:
+    """#4045: what moves an issue in state when no note or reason says, in the state's own words;
+    a state with none is a ShipmillError, never a shared fallback"""
+    if state is None:
+        return NO_STATE
+    if state not in STATE_NEEDS:
+        raise ShipmillError(f"the state {state!r} names no condition of its own")
+    return STATE_NEEDS[state]
+
+
 # S-141-4, S-149-2: spec 141's `waiting` holder table, the one copy. An item no tier's row names
 # reads `waiting`; an issue's holder is its state row's held_by (triage_state.py's one rule, read
 # through the reading), a pull request's comes from the watch row that names it
