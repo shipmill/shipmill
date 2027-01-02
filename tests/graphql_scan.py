@@ -129,8 +129,10 @@ def opens(text: str) -> bool:
 
 
 def whole(text: str) -> bool:
-    """Whether a literal is a whole shorthand query: it opens one and its braces close at its end"""
-    if BARE.match(text) is None or not text.rstrip().endswith("}"):
+    """Whether a literal is a whole shorthand query: it opens one with its first field, not a
+    replacement field (`f"{{{name}}}"` is a placeholder), and its braces close at its end"""
+    start = BARE.match(text)
+    if start is None or HOLE in start.group() or not text.rstrip().endswith("}"):
         return False
     depth = 0
     for char in text:

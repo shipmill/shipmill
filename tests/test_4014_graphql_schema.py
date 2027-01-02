@@ -162,6 +162,7 @@ def test_the_scan_finds_a_whole_shorthand_query_and_no_braces_that_arent_one(tmp
                 run("{owner}/{repo}".format(owner=owner, repo=name))
                 run('{"query": "x", "variables": {}}')
                 run(f"{owner}/{name} {{ x }}")
+                marker = f"{{{owner}}}"  # a placeholder, not a query, though its braces balance
                 return read(REPO, {"a": {"b": 1}})
 
 
