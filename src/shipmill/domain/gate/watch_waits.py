@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from shipmill.domain.gate.gate_records import End, Hand, age
+from shipmill.domain.gate.taken_again import AgainOn, Seen, minute, taken_again
 from shipmill.domain.gate.walk_records import CURSOR_OVERLAP
 from shipmill.domain.gate.watch_facts import WatchRefused
 from shipmill.domain.gate.watch_host import NO_GITHUB_WORDS
@@ -26,17 +27,19 @@ def moment_of(value: object) -> dt.datetime | None:
     return when if when is not None and when.tzinfo is not None else None
 
 
-def idle_ending(hand: Hand, idle_days: int) -> str:
+def idle_ending(hand: Hand, now: dt.datetime, idle_days: int, retry: dt.timedelta) -> str:
     """Spec 092 (S-092-14): what a GATE_IDLE row says after its `<age> ago): `. A hand with waits
     waits on that item; one with wake was handed after idle_days and wrote nothing; one that will
-    be due is handed again idle_days after its at. With idle_days 0 and no waits, spec 061's words
-    (S-061-20)"""
+    be due is handed again when `taken_again` says (#4032), its subject unchanged, or on the next
+    walk once that time passed. With idle_days 0 and no waits, spec 061's words (S-061-20)"""
     waits = "waits for a change" if hand.waits is None else f"waits on {hand.waits}"
     if idle_days and hand.wake:
         return f"session {hand.session}, handed it after {idle_days} d idle, wrote nothing on it; {waits}"
-    if idle_days and hand.waits is None:
-        again = hand.at.astimezone(dt.UTC) + dt.timedelta(days=idle_days)
-        waits += f", or is handed again {again:%Y-%m-%d %H:%M} UTC to name what it waits on"
+    again = taken_again(hand, now, retry, idle_days, Seen(unchanged=True, waits=hand.waits))
+    if again.at is not None:
+        waits += f", or is handed again {minute(again.at)} to name what it waits on"
+    elif again.on is AgainOn.NOW:
+        waits += f", or is handed again {again.said} to name what it waits on"
     return f"session {hand.session} wrote nothing on it; {waits}"
 
 
@@ -75,14 +78,20 @@ def unchanged(hand: Hand, subject: Subject | None) -> bool:
 
 
 def idle_rows(
-    hands: Mapping[str, Hand], now: dt.datetime, idle_days: int, reads: Mapping[int, Subject]
+    hands: Mapping[str, Hand],
+    now: dt.datetime,
+    idle_days: int,
+    reads: Mapping[int, Subject],
+    retry: dt.timedelta = dt.timedelta(0),
 ) -> list[WatchRow]:
     """Spec 061: one GATE_IDLE row per hand in the gate's handed.json marked idle, oldest
     first. #2085: with reads, the subjects of its ended hands (ended_subjects,
     read by subject_reads), also one per ended hand whose subject is unchanged since the hand,
     before a walk past retry_hours marks it idle: its session ended ok and wrote nothing on it.
     Reported, never an action: the subject waits on someone or something outside the gate. Its
-    end is spec 092's for the config's [agents] idle_days (idle_ending)"""
+    end is spec 092's for the config's [agents] idle_days (idle_ending). retry: [agents]
+    retry_hours, which holds an ended hand not yet marked idle; 0 reads every hand past it, as a
+    hand marked idle is"""
     idle = [
         (hand.at.astimezone(dt.UTC), key, hand)
         for key, hand in hands.items()
@@ -92,7 +101,7 @@ def idle_rows(
         made(
             "GATE_IDLE",
             key,
-            f"idle since {at:%Y-%m-%d %H:%M} UTC ({age(now - at)} ago): {idle_ending(hand, idle_days)}",
+            f"idle since {at:%Y-%m-%d %H:%M} UTC ({age(now - at)} ago): {idle_ending(hand, now, idle_days, retry)}",
         )
         for at, key, hand in sorted(idle, key=lambda found: (found[0], found[1]))
     ]

@@ -17,6 +17,7 @@ from shipmill.domain.gate.row_lists import waiting_items
 from shipmill.domain.gate.session_state import DEAD_STREAK, Dead
 from shipmill.domain.gate.session_waits import Asked as AskedItem
 from shipmill.domain.gate.session_waits import Waiting
+from shipmill.domain.gate.taken_again import held_again
 from shipmill.domain.gate.tick_items import tick_items
 from shipmill.domain.gate.walk_records import WAITING_TIER
 from shipmill.domain.gate.walked import Live
@@ -236,8 +237,10 @@ def explained(
         return decision
     dead = settled.lived.dead
     if dead is not None and walked.hand is not None:
-        again = walked.hand.retried(settled.retry).isoformat(timespec="minutes")
-        reason = f"{dead.summary()}; no session starts for the same item until {again}; fix: {dead.fix}"
+        # #4032: `taken_again`'s answer; a dead session's hand is never idle (spec 061)
+        again = held_again(walked.hand, settled.retry, settled.agents.idle_days, changed=True)
+        reason = f"{dead.summary()}; no session starts for the same item until it is taken again {again.said}"
+        reason += f"; fix: {dead.fix}"
         return replace(decision, action=Action.SESSION_DEAD, reason=reason)
     if walked.cursor is None or walked.cursor.claims_until is not None:
         return decision

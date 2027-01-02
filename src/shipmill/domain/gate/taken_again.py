@@ -116,6 +116,21 @@ def taken_again(hand: Hand, now: dt.datetime, retry: dt.timedelta, idle_days: in
     return Again(AgainOn.CHANGE, None, past, seen.waits, held) if due is None else by(max(at, due), past)
 
 
+def unread(hand: Hand, changed: bool = False) -> Seen:
+    """#4032: a hand's subject as a reader that read nothing of it since the hand has it: a hand marked idle was found
+    unchanged by a walk, and of any other nothing is known, save that it changed (changed: a whole item's hand,
+    never idle, a dead session's, or a new head whose checks run, S-137-11)"""
+    return Seen(unchanged=False if changed else True if hand.idle else None, waits=hand.waits)
+
+
+def held_again(hand: Hand, retry: dt.timedelta, idle_days: int, changed: bool = False) -> Again:
+    """#4028, #4032: when the walk takes a subject again, by its own rule at the moment that decided what it met: a
+    hand that holds its subject read nothing of it yet, and one marked idle is past its hold and unchanged. The gate's
+    log, which has no clock of its own, says this"""
+    now = hand.retried(retry) if hand.idle and not changed else hand.at
+    return taken_again(hand, now, retry, idle_days, unread(hand, changed))
+
+
 @dataclass(frozen=True, slots=True)
 class KeptItems:
     """What this host keeps of the open items, for a reader that asks GitHub nothing: their list and when it was read,

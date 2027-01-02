@@ -20,6 +20,7 @@ from shipmill.domain.gate.session_launch import Session
 from shipmill.domain.gate.session_state import Dead
 from shipmill.domain.gate.session_waits import Asked
 from shipmill.domain.gate.start import Room, clauses
+from shipmill.domain.gate.taken_again import held_again
 from shipmill.domain.gate.tick_items import TickItems
 from shipmill.domain.gate.walk_order import span, tier_of
 from shipmill.domain.gate.walk_records import Questions, StartHeld
@@ -113,7 +114,7 @@ def _needs(item: WatchRow, tier: int) -> str:
 
 def _taken(found: Walked, retry: dt.timedelta) -> str | None:
     """Who has the first item of a walk that found every one taken: a claim (S-102-4), a session that wrote
-    nothing on it (S-061-10), or one it is retried after"""
+    nothing on it (S-061-10), or one it is retried after, when `taken_again` says"""
     if found.taken is None:
         return None
     if found.claim is not None and found.subject is not None:
@@ -125,11 +126,14 @@ def _taken(found: Walked, retry: dt.timedelta) -> str | None:
         subject, hand = newest_idle(found.taken, found.handed, found.subject, found.hand)
         wrote = "which wrote nothing on it; it waits for a change"
         return f"every item was handed; the first, {subject}, went to session {hand.session}, {wrote}"
-    again = found.hand.retried(retry).isoformat(timespec="minutes")
-    # S-137-11: after the time, so status's parse of the word after `retried after` still reads it
+    # #4032: `taken_again`'s answer as the walk met the hand, which read nothing of its subject within its retry
+    # time: a whole item's hand is never idle, nor one whose new head's checks run (S-137-11), so each is retried at
+    # its time; any other may turn idle then, and the line says so
+    again = held_again(found.hand, retry, 0, found.subject is None or found.checks is not None)
+    # S-137-11: right after `retried after <time>`
     sooner = "" if found.checks is None else f" (or once the checks on {found.checks} finish)"
     first = f"{found.taken.brief()} (tier {tier_of(found.taken)})"
-    went = f"went to session {found.hand.session}; retried after {again}{sooner}"
+    went = f"went to session {found.hand.session}; retried {again.said}{sooner}"
     return f"every item was handed; the first, {first}, {went}"
 
 

@@ -15,7 +15,7 @@ from shipmill.domain.gate.gate_records import Hand
 from shipmill.domain.gate.item_identity import subjects, whole_number
 from shipmill.domain.gate.item_status import accepts, answer_dates, parse_issues
 from shipmill.domain.gate.start import Held
-from shipmill.domain.gate.taken_again import Again, Seen, taken_again
+from shipmill.domain.gate.taken_again import Again, held_again
 from shipmill.domain.gate.triage_line import waits_on as issue_waits_on
 from shipmill.domain.gate.walk_order import LANDING, tier_of
 from shipmill.domain.gate.walk_records import Questions
@@ -136,9 +136,9 @@ def met_again(seen: Met, hand: Hand, retry: dt.timedelta, idle_days: int) -> Aga
     """#4028: when the walk takes the subject again, by its own rule at the moment that decided what it met: a hand
     that holds its subject read nothing of it yet, and an idle one is past its hold and unchanged"""
     if seen.walk is Walk.IDLE:
-        return taken_again(hand, hand.retried(retry), retry, idle_days, Seen(unchanged=True, waits=hand.waits))
-    unread = Seen(unchanged=False if subjects(seen.row) is None else None)  # a whole item is never idle
-    return taken_again(hand, hand.at, retry, idle_days, unread)
+        return held_again(replace(hand, idle=True), retry, idle_days)
+    # a whole item is never idle; a held hand isn't read idle before its retry time
+    return held_again(replace(hand, idle=False, waits=None), retry, idle_days, subjects(seen.row) is None)
 
 
 def met_status(
