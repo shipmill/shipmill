@@ -366,11 +366,30 @@ def depends_facts(facts: ItemFacts, bot_login: str | None) -> list[ItemRef]:
     by: its body's record (`item_marks.depends_of`, over `item_marks.depends_named`), and each item
     its waits-on comments that record a wait (records_wait, its remark's `agent` as shipmill's own)
     hold it on (held_items): the comment alone is the wait. The issue itself none"""
-    waits = [
-        command_marks.wait_of(r.opening) if records_wait(r.author, r.agent, bot_login) else None for r in facts.comments
-    ]
-    found = [*item_marks.depends_of(facts, bot_login), *held_items([w for w in waits if w is not None])]
+    found = [*item_marks.depends_of(facts, bot_login), *held_items([w for _, w in facts_waits(facts, bot_login)])]
     return list(dict.fromkeys(r for r in found if r != facts.ref))
+
+
+def facts_waits(facts: ItemFacts, bot_login: str | None) -> list[tuple[Remark, command_marks.WaitMark]]:
+    """issue_waits over an issue's facts (#3430): each comment that records a wait (records_wait,
+    its remark's `agent` as shipmill's own), oldest first, with its pair. Its remarks are read with
+    the App's login (app_of; with ANY_APP none, so the agent marker alone tells shipmill's own)"""
+    found: list[tuple[Remark, command_marks.WaitMark]] = []
+    for r in facts.comments:
+        if records_wait(r.author, r.agent, bot_login) and (wait := command_marks.wait_of(r.opening)) is not None:
+            found.append((r, wait))
+    return found
+
+
+def facts_own_waits(facts: ItemFacts, bot_login: str | None) -> list[tuple[Remark, command_marks.WaitMark]]:
+    """own_waits over an item's facts (#3430), as a pull request's wait is read: each comment of
+    shipmill's own (D-62: its remark's `agent`; with ANY_APP a Bot's alone, app_keeps) a `waits-on`
+    pair opens, oldest first, with its pair, whoever wrote it. Its remarks are read as facts_waits'"""
+    found: list[tuple[Remark, command_marks.WaitMark]] = []
+    for r in facts.comments:
+        if r.agent and app_keeps(r.author.bot, bot_login) and (wait := command_marks.wait_of(r.opening)) is not None:
+            found.append((r, wait))
+    return found
 
 
 def depends_of(
@@ -390,15 +409,10 @@ def depends_of(
     return list(dict.fromkeys(r for r in found if fold(r) != own))
 
 
-def holding_waits(waits: Sequence[tuple[Mapping[str, Any], command_marks.WaitMark]]) -> list[ItemRef]:
-    """S-160-23: the items an issue's waits-on pairs (own_waits, oldest first) hold it on: each
-    item's newest pair, where it has no `turn`, as pull_depends judges a pull request's one wait;
-    in the order each item was first named"""
-    return held_items([wait for _, wait in waits])
-
-
 def held_items(waits: Sequence[command_marks.WaitMark]) -> list[ItemRef]:
-    """holding_waits over the pairs alone, as an issue's facts hold them (recorded_facts)"""
+    """S-160-23: the items an issue's waits-on pairs (oldest first) hold it on: each item's newest
+    pair, where it has no `turn`, as pull_depends judges a pull request's one wait; in the order each
+    item was first named"""
     newest: dict[tuple[str, str, int], command_marks.WaitMark] = {}
     for wait in waits:
         newest[fold(ref_of(wait.item))] = wait  # a later pair on the item replaces an earlier one

@@ -56,6 +56,7 @@ from shipmill.domain.items.item_text import (
     trusted,
 )
 from shipmill.domain.items.label import Labels
+from shipmill.domain.items.pool_item import PoolComment
 from shipmill.domain.marks import codec, config_marks, question_family
 from shipmill.domain.marks import verdicts as verdict_marks
 from shipmill.domain.reference import ItemRef
@@ -223,6 +224,16 @@ def decision_notes(issue: dict[str, Any], bot_login: str | None) -> list[dict[st
         if note is not None and by_trusted(comment, bot_login):
             found.append({**note, "at": comment.get("createdAt")})
     return found
+
+
+def comment_notes(comments: Sequence[PoolComment], bot_login: str | None) -> list[question_family.Note]:
+    """decision_notes over an item's comments as read (#3430), oldest first: the decision note that
+    opens each one a trusted author wrote (D-16, D-223), so an outsider's marker counts for nothing"""
+    return [
+        note
+        for c in comments
+        if (note := question_family.note(c.body)) is not None and trusted(c.login, c.association, bot_login)
+    ]
 
 
 def decided_note(issue: dict[str, Any], bot_login: str | None) -> dict[str, Any] | None:

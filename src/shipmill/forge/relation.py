@@ -8,11 +8,14 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import quote
 
+from shipmill.domain.author import Author, app_of
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.items import item_marks, readings
+from shipmill.domain.items import item_marks
 from shipmill.domain.items.chain import ChainItem, linked
 from shipmill.domain.items.change import Linked, Rewritten, Unlinked
-from shipmill.domain.items.item_text import app_texts, comment_id, holding_waits, issue_waits, own_waits
+from shipmill.domain.items.command_marks import Said
+from shipmill.domain.items.item import ItemFacts
+from shipmill.domain.items.item_text import ANY_APP, app_keeps, facts_own_waits, facts_waits, held_items
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label_registry import GOAL_PLAN
 from shipmill.domain.items.link import LinkKind
@@ -22,7 +25,7 @@ from shipmill.domain.marks import plan_marks
 from shipmill.domain.reference import ItemRef
 from shipmill.forge.chain_reads import ChainReader, first_line, named
 from shipmill.forge.graphql_pages import Runner, Variables
-from shipmill.forge.item_facts import PULL_DEPENDS, complete_thread, pull_depends
+from shipmill.forge.item_facts import PULL_DEPENDS, app_pull_depends, author_of, complete_thread, remarks
 from shipmill.forge.item_hub import ItemHub
 from shipmill.forge.triage_answers import UNDEFINED
 from shipmill.forge.writer import Writer
@@ -167,16 +170,17 @@ class Relations(ItemHub):
         repo = (owner, name)
         bot = self.app()
         body = str(node["body"] or "")
-        texts, login = app_texts(node, bot)
-        own = readings.own_body(texts, login)
-        if node["__typename"] == "PullRequest":
-            kind, waits = Kind.PULL, own_waits(texts, repo, login)
-            depends = tuple(ItemRef(f"{o}/{n}", k) for o, n, k in pull_depends(texts, repo, login))
+        kind = Kind.PULL if node["__typename"] == "PullRequest" else Kind.ISSUE
+        facts = _link_facts(ref, kind, node, bot)
+        own = _own_body(body, facts.author, bot)
+        if kind is Kind.PULL:
+            waits = facts_own_waits(facts, bot)
+            depends = tuple(ItemRef(f"{o}/{n}", k) for o, n, k in app_pull_depends(node, repo, bot))
             pair: tuple[ItemRef, ...] = ()
         else:
-            kind, waits = Kind.ISSUE, issue_waits(node, repo, bot)
+            waits = facts_waits(facts, bot)
             pair = item_marks.depends(body, ref.repo) if own else ()
-            depends = tuple(dict.fromkeys((*pair, *holding_waits(waits))))
+            depends = tuple(dict.fromkeys((*pair, *held_items([wait for _, wait in waits]))))
         labels = frozenset(str(n["name"]) for n in (node.get("labels") or {}).get("nodes") or [])
         comments = node["comments"]["nodes"]
         return Linkable(
@@ -190,7 +194,7 @@ class Relations(ItemHub):
             plan=kind is Kind.ISSUE and (GOAL_PLAN in labels or (own and plan_marks.plan(body) is not None)),
             pair=pair,
             depends=depends,
-            waits=tuple(OwnWait(wait.item, _id(ref, said), wait.holds) for said, wait in waits),
+            waits=tuple(OwnWait(wait.item, _id(ref, said.id), wait.holds) for said, wait in waits),
             newest=str(comments[-1]["body"] or "") if comments else None,
         )
 
@@ -327,8 +331,25 @@ def _issue(ref: ItemRef) -> str:
     return f"repos/{ref.repo}/issues/{ref.number}"
 
 
-def _id(ref: ItemRef, said: Mapping[str, Any]) -> int:
-    found = comment_id(said)
+def _link_facts(ref: ItemRef, kind: Kind, node: Mapping[str, Any], bot_login: str | None) -> ItemFacts:
+    """#3430: what `link` reads of an item's node as facts: its author and each comment's remark,
+    read with the App's login (app_of; with ANY_APP none, so the agent marker alone tells shipmill's
+    own, and the typed forms keep a Bot's texts alone, app_keeps)"""
+    owner, _, name = ref.repo.partition("/")
+    app = app_of(None if bot_login == ANY_APP else bot_login)
+    return ItemFacts(ref, kind, author=author_of(node), comments=remarks(node["comments"]["nodes"], (owner, name), app))
+
+
+def _own_body(body: str, author: Author | None, bot_login: str | None) -> bool:
+    """D-62, as `readings.own_body` reads an item's node through `app_texts`: its body carries the agent
+    marker on a line of its own, and where the --bot-login names the App, the App wrote it; with ANY_APP
+    a Bot's body alone, by the marker"""
+    bot = author is not None and author.bot
+    kept = body if app_keeps(bot, bot_login) else ""
+    return Said(kept, author).own(app_of(None if bot_login == ANY_APP else bot_login))
+
+
+def _id(ref: ItemRef, found: int | None) -> int:
     if found is None:
         raise ShipmillError(f"reading {ref}: GitHub gave a waits-on comment without its databaseId")
     return found

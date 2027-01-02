@@ -121,7 +121,6 @@ RAW_NODES_BY_MODULE: dict[str, tuple[str, ...]] = {
         "comment_id",
         "covers_part",
         "edited_at",
-        "holding_waits",
         "issue_labels",
         "issue_waits",
         "item_depends",

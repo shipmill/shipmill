@@ -23,7 +23,7 @@ from shipmill.domain.items.pool_record import (
     held_of,
     proposals_of,
 )
-from shipmill.domain.items.triage_text import decision_notes
+from shipmill.domain.items.triage_text import comment_notes
 from shipmill.domain.marks import pool_marks
 from shipmill.domain.reference import ItemRef
 from shipmill.forge import item_facts, item_list, triage_reads
@@ -320,19 +320,17 @@ def _record_of(repo: str, graphql: GraphQL, node: Mapping[str, Any], bot: str) -
         runs.append(PoolRun(str(ident), created, run.at, said, run.open, run.direction, held_of(said)))
         events += events_of(said)
     declines: dict[ProposalId, Fingerprint | None] = {}
-    nodes = [
-        comment_node(
-            PoolComment(
-                author(c.get("author")),
-                str(c.get("authorAssociation") or "NONE"),
-                str(c.get("body") or ""),
-                str(c.get("createdAt")),
-            )
+    read = [
+        PoolComment(
+            author(c.get("author")),
+            str(c.get("authorAssociation") or "NONE"),
+            str(c.get("body") or ""),
+            str(c.get("createdAt")),
         )
         for c in comments
     ]
-    for note in decision_notes({"comments": {"nodes": nodes}}, bot):
-        declined = decline_of(note["choice"], note["until"])
+    for note in comment_notes(read, bot):
+        declined = decline_of(note.choice, note.until)
         if declined is not None:
             declines[declined[0]] = declined[1]
     return PoolRecord(node["number"], bot, proposals, tuple(runs), tuple(events), declines, tuple(times))

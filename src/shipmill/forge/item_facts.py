@@ -62,10 +62,11 @@ from shipmill.domain.items.item_text import depends_facts as depends_facts
 from shipmill.domain.items.item_text import depends_of as depends_of
 from shipmill.domain.items.item_text import dig as dig
 from shipmill.domain.items.item_text import edited_at as edited_at
+from shipmill.domain.items.item_text import facts_own_waits as facts_own_waits
+from shipmill.domain.items.item_text import facts_waits as facts_waits
 from shipmill.domain.items.item_text import first_line as first_line
 from shipmill.domain.items.item_text import fold as fold
 from shipmill.domain.items.item_text import held_items as held_items
-from shipmill.domain.items.item_text import holding_waits as holding_waits
 from shipmill.domain.items.item_text import issue_labels as issue_labels
 from shipmill.domain.items.item_text import issue_waits as issue_waits
 from shipmill.domain.items.item_text import item_depends as item_depends
@@ -355,6 +356,13 @@ def pull_depends(
         found.append(ref_of(waits[-1][1].item))
     own = fold((*repo, int(pull["number"])))
     return list(dict.fromkeys(r for r in found if fold(r) != own))
+
+
+def app_pull_depends(pull: Mapping[str, Any], repo: tuple[str, str], bot_login: str | None) -> list[Ref]:
+    """pull_depends over the texts app_texts keeps of a pull request's node (D-62; with ANY_APP a
+    Bot's texts alone), as `link` reads what a pull request depends on (#3430)"""
+    texts, login = app_texts(pull, bot_login)
+    return pull_depends(texts, repo, login)
 
 
 def body_facts(node: Mapping[str, Any], repo: tuple[str, str], app: str | None = None) -> TextFacts | None:
