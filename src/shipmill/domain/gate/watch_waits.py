@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from shipmill.domain.gate.gate_records import End, Hand, age
-from shipmill.domain.gate.taken_again import AgainOn, Seen, minute, taken_again
+from shipmill.domain.gate.taken_again import AgainOn, Seen, taken_again
 from shipmill.domain.gate.walk_records import CURSOR_OVERLAP
 from shipmill.domain.gate.watch_facts import WatchRefused
 from shipmill.domain.gate.watch_host import NO_GITHUB_WORDS
@@ -36,8 +36,8 @@ def idle_ending(hand: Hand, now: dt.datetime, idle_days: int, retry: dt.timedelt
     if idle_days and hand.wake:
         return f"session {hand.session}, handed it after {idle_days} d idle, wrote nothing on it; {waits}"
     again = taken_again(hand, now, retry, idle_days, Seen(unchanged=True, waits=hand.waits))
-    if again.at is not None:
-        waits += f", or is handed again {minute(again.at)} to name what it waits on"
+    if again.at is not None:  # S-092-14's words, a row's time in UTC as its `idle since` has it
+        waits += f", or is handed again {again.at.astimezone(dt.UTC):%Y-%m-%d %H:%M} UTC to name what it waits on"
     elif again.on is AgainOn.NOW:
         waits += f", or is handed again {again.said} to name what it waits on"
     return f"session {hand.session} wrote nothing on it; {waits}"
