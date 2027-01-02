@@ -503,11 +503,14 @@ def pull_place(reading: CachedReading) -> PullPlace:
     return PullPlace(row, reading.waits, tuple(f"@{login}" for login in reading.assignees))
 
 
-def same_place(place: PullPlace, row: str | None) -> bool:
-    """#4040: whether the rows already place a pull request as its cached reading does. One the cached reading gives
-    the maintainer to merge that the rows land is left to them: that reading doesn't ask the merge gate whether a
-    session must review it first, which takes GitHub calls (D-239), and the walk asked"""
-    return place.row == row or (place.row == TO_MERGE and row == PRS_OPEN)
+def reviewed_place(place: PullPlace, row: str | None) -> PullPlace:
+    """#4040: where a pull request goes by its cached reading, with TO_MERGE only where the rows give it too: that
+    reading doesn't ask the merge gate whether a session must review it first, which takes GitHub calls, and status
+    lists to merge only what the watch places in TO_MERGE (D-239), so one the rows don't is to land, as an unlabelled
+    one is"""
+    if place.row == TO_MERGE and row != TO_MERGE:
+        return dataclasses.replace(place, row=PRS_OPEN)
+    return place
 
 
 def numbers_in(rows: Sequence[WatchRow]) -> set[int]:
@@ -538,8 +541,8 @@ def set_apart(
         row = pull_row_of(rows, number)
         if row is not None and not after(reading.read_at, placed_at):
             continue
-        place = pull_place(reading)
-        if not same_place(place, row):
+        place = reviewed_place(pull_place(reading), row)
+        if place.row != row:
             apart[number] = place
     if not apart:
         return list(rows), apart

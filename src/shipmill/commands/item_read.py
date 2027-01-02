@@ -411,7 +411,7 @@ def kept_rules(
     """#4040: the rules `triage_rules` sets for `items show`, from the same settings, with the roles (as `--role`
     flags) and App login `status` reads by, the kept listing's holds and its open pull requests' heads (#4035), over
     reads that serve only what the item cache keeps (`KeptOnly`). The merge gate's review read, which reads GitHub,
-    isn't asked (`status_facts.same_place`)"""
+    isn't asked (`status_facts.reviewed_place`)"""
     table = role_table.parsed(list(roles)) if roles else None
     land = settings.land
     if land is Autonomy.ACT and held_of(listing):  # D-15, as the kept listing's hold issues say

@@ -21,8 +21,9 @@ from shipmill.domain.gate.status_report import Report, StepAction, UnplacedItems
 from shipmill.domain.gate.status_schema import DEFS, schema
 from shipmill.domain.gate.taken_again import Again, AgainOn
 from shipmill.domain.gate.triage_line import issue_of
-from shipmill.domain.gate.watch_row import made
+from shipmill.domain.gate.watch_row import WatchRow, made
 from shipmill.domain.items import item, item_marks, item_rules
+from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.item import ItemFacts, MergeState, PullFacts, Rollup
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.items.label import Labels
@@ -34,7 +35,7 @@ from shipmill.domain.marks import plan_marks
 from shipmill.domain.reference import ItemRef
 from shipmill.forge import item_facts
 from shipmill.ops import item_answer, status_items
-from shipmill.ops.status_facts import Shown, together
+from shipmill.ops.status_facts import TO_MERGE, Shown, together
 from shipmill.ops.status_report import Pull, report
 from shipmill.policy.triage_settings import TriageSettings
 from shipmill.store.answers import ANSWER_AGE
@@ -254,6 +255,22 @@ def test_s009_66_the_cache_places_a_pull_request_in_a_waiting_row_the_walk_gave_
     walked = placed(together(REPO, Kept(asked, open=LISTED)))
     assert where(walked)[PULLED] == "you answer"
     now = placed(together(REPO, Kept(asked, open=LISTED), cached=cached(cache)))
+    assert where(now)[PULLED] == "next land"
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [(), (made("NEEDS_DECISION", REPO, f"#{PULLED}", "answer it", named=(PULLED,)),)],
+    ids=["opened since", "its question answered since"],
+)
+def test_s009_66_d239_a_ready_pull_request_the_walk_didnt_park_to_merge_is_no_merge_of_yours(
+    rows: tuple[WatchRow, ...],
+) -> None:
+    """D-239: status lists to merge only what the watch places in TO_MERGE. The cached reading of a shipmill-ready
+    pull request under propose gives TO_MERGE without asking the merge gate whether a session reviews it first"""
+    ready = status_items.CachedReading(PULLED, Kind.PULL, TO_MERGE, "", Holder.MAINTAINER, Holder.MAINTAINER, NOW)
+    walked = dataclasses.replace(BEFORE, rows=rows)
+    now = placed(together(REPO, Kept(walked, open=LISTED), cached={PULLED: ready}))
     assert where(now)[PULLED] == "next land"
 
 
