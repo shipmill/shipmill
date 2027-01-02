@@ -115,7 +115,7 @@ def test_an_item_whose_every_subject_is_held_names_when_the_first_is_handed_agai
     world.state.tiers[6] = [WatchRow("ISSUES", REPO, "NEW #3 #4", True)]
     world.hands.kept = Handed({ISSUE: hand("s0"), "ISSUES NEW #4": hand("s9")})
     found = decided(world)
-    again = f"after {NOW + 23 * HOUR:%Y-%m-%d %H:%M} UTC if it changed since, else at a time not known here"
+    again = f"after {NOW + 23 * HOUR:%Y-%m-%d %H:%M}Z if it changed since, else at a time not known here"
     assert found.action is Action.UNCHANGED
     assert f"(tier 6), went to session s0; retried {again};" in found.reason  # #4032: taken_again's answer
 

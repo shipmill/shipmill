@@ -195,14 +195,14 @@ def test_s009_63_the_waiting_items_and_their_time_are_fields_and_one_sentence() 
         Problem(
             ProblemKind.RETRIED_ITEM,
             "the gate handed out work that is still open and waits before it takes it again:"
-            " #3430 after 2026-10-08 02:00 UTC; #4014 after 2026-10-08 08:00 UTC",
+            " #3430 after 2026-10-08 02:00Z; #4014 after 2026-10-08 08:00Z",
             refs=(ref(3430), ref(4014)),
             retry_at=FIRST,
         ),
     )
     check = gate_check(after("UNCHANGED", SPENT, again=RETRIES), REPO, NOW, "shipmill")
     assert check.value.startswith(
-        "waiting: all it found was handed out; taken again: #3430 after 2026-10-08 02:00 UTC; #4014 after 2026-10-08 08"
+        "waiting: all it found was handed out; taken again: #3430 after 2026-10-08 02:00Z; #4014 after 2026-10-08 08"
     )
 
 
@@ -245,8 +245,8 @@ def test_s009_64_each_item_the_gate_wont_take_yet_says_when_it_can() -> None:
         ref(4014): (TakenBy.GATE, SECOND),
     }
     text = "\n".join(lines(found))
-    assert "issues/3430 (the gate takes it again after 2026-10-08 02:00 UTC)" in text
-    assert "issues/4014 (the gate takes it again after 2026-10-08 08:00 UTC)" in text
+    assert "issues/3430 (the gate takes it again after 2026-10-08 02:00Z)" in text
+    assert "issues/4014 (the gate takes it again after 2026-10-08 08:00Z)" in text
 
 
 @pytest.mark.parametrize(
@@ -441,16 +441,16 @@ def test_s009_63_an_update_after_the_hand_is_a_change_though_the_list_is_older()
         (Again(AgainOn.UNKNOWN), "#5 on the next walk if it changed since, else at a time not known here"),
         (
             Again(AgainOn.UNKNOWN, held=FIRST),
-            "#5 after 2026-10-08 02:00 UTC if it changed since, else at a time not known here",
+            "#5 after 2026-10-08 02:00Z if it changed since, else at a time not known here",
         ),
         (Again(AgainOn.NOW), "#5 on the next walk"),
-        (timed(FIRST), "#5 after 2026-10-08 02:00 UTC"),
-        (Again(AgainOn.TIME, FIRST, idle=True), "#5 after 2026-10-08 02:00 UTC, or once it changes"),
+        (timed(FIRST), "#5 after 2026-10-08 02:00Z"),
+        (Again(AgainOn.TIME, FIRST, idle=True), "#5 after 2026-10-08 02:00Z, or once it changes"),
         (
             Again(AgainOn.TIME, SECOND, held=FIRST),
-            "#5 after 2026-10-08 08:00 UTC, or once it changes and 2026-10-08 02:00 UTC is past",
+            "#5 after 2026-10-08 08:00Z, or once it changes and 2026-10-08 02:00Z is past",
         ),
-        (Again(AgainOn.CHANGE, held=FIRST), "#5 once it changes, but not before 2026-10-08 02:00 UTC"),
+        (Again(AgainOn.CHANGE, held=FIRST), "#5 once it changes, but not before 2026-10-08 02:00Z"),
     ],
 )
 def test_s009_63_the_gate_line_says_what_each_item_waits_for(again: Again, line: str) -> None:
@@ -547,7 +547,8 @@ def test_s009_63_no_reader_says_an_item_waits_that_the_walk_hands_out(
         assert not waits or work.retry_at is None or work.retry_at > now
 
 
-SAID_TIME = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d UTC")
+# a time `taken_again` says, or one a watch row says in its own words (S-092-14), by its minute
+SAID_TIME = re.compile(r"(\d{4}-\d\d-\d\d \d\d:\d\d)(?:Z| UTC)")
 
 
 @pytest.mark.parametrize("days", [0, 3, 7])
@@ -664,7 +665,7 @@ def keys_held(rows: list[WatchRow], state: str | None) -> tuple[str, ...]:
 
 
 WAITER = re.compile(r"once (@\w+|the maintainer) answers or acts")
-SAID_AT = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d UTC")
+SAID_AT = SAID_TIME  # #4032: a GATE_RETRY row's own words say its time ` UTC`, as `taken_again` says it `Z`
 
 
 def one_story(found: Report) -> None:
