@@ -533,7 +533,7 @@ def set_apart(
     rows: Sequence[WatchRow],
     cached: Mapping[int, CachedReading],
     listed: Open,
-    placed_at: dt.datetime | None,
+    placed_at: Callable[[int], dt.datetime | None],
     repo: str,
 ) -> tuple[list[WatchRow], dict[int, PullPlace]]:
     """#4040 (S-009-66, S-009-67): the rows less each open pull request whose cached facts are newer than the read
@@ -544,7 +544,7 @@ def set_apart(
         if reading is None or reading.kind is not Kind.PULL:
             continue
         row = pull_row_of(rows, number)
-        if row is not None and not after(reading.read_at, placed_at):
+        if row is not None and not after(reading.read_at, placed_at(number)):
             continue
         place = reviewed_place(pull_place(reading), row)
         if place.row != row:
@@ -598,14 +598,14 @@ def together(repo: str, kept: Kept, tag: str | None = None, cached: Mapping[int,
         closed = (i for i in before if of_closed(i) and i.number not in placed_now)
         issues, issues_at = (*readings.issues, *closed), readings.at
     by_walk: set[int] = set()  # #4040: the issues the walk's questions placed, at its time
+    asked_by_walk = asked_in(walked) if 4 in tiers else {}  # #4040: the questions, of both, the walk placed
     if walk is not None and 4 in tiers and newer(walk, issues_at) is not None:
         read = () if kept.readings is None else kept.readings.issues
         trusted = {i.number for i in read if i.state != UNTRUSTED}
         earlier = {i.number: i for i in issues}
         issues = asked_over(issues, walked, trusted, listed)
         # one it names in the state triage gave is placed by the walk too, at the walk's time
-        named_by_walk = asked_in(walked)
-        by_walk = {i.number for i in issues if earlier.get(i.number) != i or i.number in named_by_walk}
+        by_walk = {i.number for i in issues if earlier.get(i.number) != i or i.number in asked_by_walk}
     current = newer(listed, issues_at)
     if current is not None:
         open_now = current.listing.items
@@ -632,7 +632,8 @@ def together(repo: str, kept: Kept, tag: str | None = None, cached: Mapping[int,
     apart: dict[int, PullPlace] = {}
     if cached and listed is not None:  # #4040: a pull request's rows are the walk's tier 3's, else the full read's
         pulls_at = walk.at if walk is not None and 3 in tiers else full
-        rows, apart = set_apart(rows, cached, listed, pulls_at, repo)
+        walk_at = None if walk is None else walk.at  # and its question tier 4's, where the walk named it
+        rows, apart = set_apart(rows, cached, listed, lambda n: walk_at if n in asked_by_walk else pulls_at, repo)
     if listed is not None:
         before_pulls = {p.number: p for p in pulls}
         numbers = sorted(listed.requests, reverse=True)

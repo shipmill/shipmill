@@ -239,6 +239,16 @@ def test_s009_66_a_question_a_later_walk_still_names_stays_the_walks(cache: Cach
     assert where(found)[ANSWERED] == "you answer"
 
 
+def test_s009_66_a_pull_requests_question_a_later_walk_still_names_stays_the_walks(cache: Cache) -> None:
+    """The walk's tier 4 reads a pull request's question too: one it names asked after the cache's facts were read
+    stays asked, though that walk read no tier 3"""
+    asked = made("NEEDS_DECISION", REPO, f"#{PULLED}", "answer it", named=(PULLED,))
+    walk = KeptWalk(NOW + HOUR, (4,), (asked,))
+    listing = dataclasses.replace(LISTED, at=NOW + 2 * HOUR)
+    found = placed(together(REPO, Kept(BEFORE, walk=walk, open=listing), cached=cached(cache)))
+    assert where(found)[PULLED] == "you answer"
+
+
 @pytest.mark.usefixtures("tmp_checkout")  # the plan item's body is filed as `shipmill gh issue create` sends it
 def test_s009_66_a_plan_the_cache_keeps_no_answer_of_leaves_every_item_to_the_walk(tmp_path: Path) -> None:
     """A self-found plan item asks its plan's state, which status reads none of: it refuses, as a spec's read does,
