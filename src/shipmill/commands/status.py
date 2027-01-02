@@ -1106,7 +1106,8 @@ def dropped(args: argparse.Namespace) -> str | None:
         item_ = args.item.strip() if goal else (number.group(1) if number else "N")
         return f"status --item is dropped (spec 161): run `{cmd} items show {item_}{named}`"
     if args.summary or args.full:
-        return f"status --summary is dropped (spec 161): run `{cmd} status`, whose verdict and summary say it"
+        repo = "" if args.slug is None else f" {args.slug}"  # #4036: the repository it was asked about
+        return f"status --summary is dropped (spec 161): run `{cmd} status{repo}`, whose verdict and summary say it"
     return None
 
 

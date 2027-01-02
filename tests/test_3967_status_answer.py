@@ -306,7 +306,7 @@ def test_3965_goals_never_read_are_named_and_no_verdict_says_there_is_nothing_to
     assert (found.verdict, found.complete) == (StatusVerdict.UNKNOWN, False)
     text = "\n".join(lines(unread))
     unread_parts = "goals and plans; stalled chains, environments, milestones and the rest"
-    assert f"never read here: {unread_parts}" in text and "status --fresh" in text
+    assert f"never read here: {unread_parts}" in text and f"status {REPO} --fresh" in text
     assert "  nothing to do" not in lines(unread)
     assert "  nothing to do" in lines(facts())
 
@@ -533,7 +533,7 @@ def test_s009_44_the_text_ends_a_cut_list_with_the_command_that_prints_the_rest(
 
     whole = text()
     (cut,) = [line for line in whole if " more: " in line]
-    assert cut.startswith("    2 more: ") and cut.endswith(" status --section next --limit all")
+    assert cut.startswith("    2 more: ") and cut.endswith(f" status {REPO} --section next --limit all")
     assert sum("/issues/" in line for line in whole) == 5
     every = text("--section", "next", "--limit", "all")
     assert sum("/issues/" in line for line in every) == 7 and not any(" more: " in line for line in every)

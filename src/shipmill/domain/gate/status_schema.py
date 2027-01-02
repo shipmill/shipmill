@@ -109,6 +109,7 @@ OUTSIDER = (
     " github-actions[bot], did. By the gate's own read where one says, else by GitHub's association alone, which"
     " gives a member whose membership is private as an outsider. null when no read here says, or it is about no item"
 )
+ITEM_URL = "The item's own page, an issue's or a pull request's, by what it is"
 DEFS: Mapping[str, Schema] = {
     "ref": {"type": "string", "pattern": r"^[^/\s]+/[^/#\s]+#[1-9][0-9]*$", "description": "owner/name#N"},
     "time": {"type": "string", "format": "date-time"},
@@ -172,6 +173,7 @@ DEFS: Mapping[str, Schema] = {
         ),
         frees=count("The open items that wait behind it, through any number of links, as a step's frees"),
         outsider=flag_or_null(OUTSIDER),
+        url=text_or_null(ITEM_URL),
     ),
     "work": fields(
         "One piece of work an agent can take",
@@ -204,6 +206,7 @@ DEFS: Mapping[str, Schema] = {
             " can bring it sooner. Null with now",
         ),
         retry_when=text_or_null("retry_on and retry_at in words, read after: the gate takes it again; null without"),
+        url=text_or_null(f"{ITEM_URL}; null for work about none"),
     ),
     "goal": fields(
         "An open goal of the direction, docs/product.md",
@@ -312,9 +315,14 @@ DEFS: Mapping[str, Schema] = {
         items=many("wait", FIRST),
     ),
     "next": fields(
-        "Work an agent can take now, in the order the gate takes it",
+        "Work an agent can take: first what can be taken now, in the order the gate takes it, then what the gate waits"
+        " to take again (retry_on other than null or now), the earliest retry_at first and those without one last",
         total=count(TOTAL),
         by_kind=split(WorkKind),
+        now=count("Of total, the work that can be taken now, with no wait before the gate takes it again"),
+        waits_for_retry=count(
+            "Of total, the work the gate handed out before and waits to take again; with now, adds up to total"
+        ),
         items=many("work", FIRST),
     ),
     "running": many(
