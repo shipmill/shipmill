@@ -1,6 +1,7 @@
 # S-009: shipmill status says whether the factory works or is stuck
 
-status: built
+status: approved
+serves: quality bar
 
 ## Problem
 
@@ -277,6 +278,7 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
   line. A kept read's active runs are not shown, since they are over in minutes; what the gate's own files say
   (its job, pauses, backoff) is read on every run
   - Amended by #3967: the age is `oldest_fact_at`, a part with no record is named in `unread`, and an open item no kept read places counts in `unplaced`
+  - Amended by #4037 (the maintainer's answer of 2027-01-02, option 1): the text gives what this answer doesn't know in one line at its end, under one name, with one command that reads it (`shipmill status <owner/name> --fresh`): the parts in `unread`, the open items counted in `unplaced`, and a release state not read. It no longer prints `not read`, `never read here`, `not placed yet` or `releases: unread` elsewhere. The JSON is unchanged
 - S-009-29: the verdict and its reasons over kept facts are the live read's over the same facts
 - S-009-30: `shipmill status --fresh` makes the full live read and keeps it for the next run. With no gate on
   this host, or nothing kept yet, `status` reads live too, and the `facts` line says why
@@ -336,6 +338,7 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
   text says that a person has to take it up. Such an item that holds others comes first in `waits_on_others`, whose items
   each say in `frees` how many wait behind them. An issue a verdict postponed with no condition waits on the next stable release
   where the config releases on the stable lane
+  - Amended by #4037 (the maintainer's answer of 2027-01-02, option 1): in place of saying that a person has to take it up, the text says that no read here names a condition that would move the item, and whose step it is: the holder its state names, or the maintainer where no read names one. `person_takes_up` and the JSON are unchanged
 - S-009-54: a standing measure with no measure to read has the state `unmeasured`
 - S-009-55: a question's `since` comes from the item cache, else from the gate's record of the questions that wait;
   `skipped` says how many questions have neither
