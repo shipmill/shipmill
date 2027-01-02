@@ -48,6 +48,7 @@ from shipmill.store.kept_report import save_report
 from shipmill.views.status import answer as answer_text
 
 from . import pairs, threads, triage_rules, verdicts
+from . import test_4005_section_matches_whole as s4005
 from . import test_s165_self_found_hold as s165
 from . import test_s169_status as harness
 from .test_3843_status_from_kept import GATED, gate_here, no_live
@@ -432,3 +433,31 @@ def test_s009_67_the_machinery_section_names_no_retry_of_the_earlier_states_hand
     assert [(w["ref"], w["kind"], w["retry_at"]) for w in whole["next"]["items"]] == [(f"{WEB}#4", "build", None)]
     part = harness.shipmill(given, "--repo", str(root), "status", "--section", "machinery", "--json").answer
     assert part["machinery"] == whole["machinery"]
+
+
+def test_s009_66_the_goals_section_counts_an_item_folded_since_as_the_whole_answer_does(tmp_path: Path) -> None:
+    """#4 read new by the walk, and since then its pull request #5 opened: the whole answer folds #4 into #5, so a
+    goal's open work counts #5 alone, and `--section goals` is the part as the whole answer has it (S-009-43)"""
+    root = world(tmp_path, False)
+    (root / "docs").mkdir()
+    (root / "docs" / "product.md").write_text(s4005.DIRECTION, encoding="utf-8")
+    harness.commit(root, GATED, "direction")
+    harness.git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+    state = root / ".git" / "shipmill"
+    kept = Cache(state, NoReads(), clock=lambda: harness.NOW, listed_mounts="")
+    try:
+        opened = item.LinkedPull(5, item.PullState.OPEN, item.PullLink.WHOLE, author=OWNER)
+        head = PullFacts(HEAD_A, "main", False, MergeState.CLEAN, Rollup.SUCCESS)
+        pull = ItemFacts(ref(5, WEB), Kind.PULL, title="five", updated_at=iso(harness.NOW), pull=head, author=OWNER)
+        built = issue(4, WEB, comments=(implement(WEB),), closes=(ref(5, WEB),), pulls=(opened,))
+        listing = Listing({4: listed(4), 5: listed(5, Kind.PULL)})
+        assert kept.keep(WEB, listing, harness.NOW, None)
+        assert kept.write(dataclasses.replace(built, updated_at=iso(harness.NOW)), harness.NOW)
+        assert kept.write(pull, harness.NOW)
+    finally:
+        kept.close()
+    given, _ = no_live(tmp_path)
+    whole = harness.shipmill(given, "--repo", str(root), "status", "--json").answer
+    assert whole["folded"] == 1
+    part = harness.shipmill(given, "--repo", str(root), "status", "--section", "goals", "--json").answer
+    assert part["goals"] == whole["goals"]
