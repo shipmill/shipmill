@@ -1,6 +1,6 @@
 # S-162: Item graph: items show answers with one typed graph of nodes that carry the gate's take and typed edges, and prints only that graph
 
-status: built
+status: approved
 serves: G-15, G-23
 
 ## Problem
@@ -56,6 +56,15 @@ G-2. One condition is said up to three times, in `needs`, `because[].clears` and
 `edges[].clears`, and the answer for one busy item was 51 KB. Section 9 makes the answer about the
 item alone and leaves whether and when the gate takes it to `shipmill status` and the gate's
 listing.
+
+Amended by #4047. `shipmill status` has `--schema` (S-009-40, D-263), and `items show` has none:
+`items show --schema` is refused because the number is missing, so a reader guesses what each
+field means. A reader with no background, given 13 answers of `items show --json` (0.473.0) and
+nothing else, couldn't work out `own` beside `holder`, `holder: "postponed"` (which reads as a
+state), `state: null` (a closed item in some answers, an open pull request in others),
+`truncated`, `unread`, `unknown` and `by`, which way an edge points, or whether a null means "none"
+or "not read". Section 9 has since dropped `tier`, `take` and its `clause` values; section 10 gives
+the answer as section 9 leaves it a JSON Schema that says what every field and value means.
 
 ## Behaviour
 
@@ -135,6 +144,8 @@ command (D-201, D-213). Its JSON, `present.json_of` of it, is the contract:
 - Amended by #4046 (section 9): an edge carries no `clears`; `detail` carries no `walk`,
   `reason`, `until`, `session`, `walk_error` or `tier`, and `detail.facts` no `goal`, and it
   gains `goals`, `pull` and `closed`
+- Amended by #4047 (section 10): `items show --schema` prints this answer's JSON Schema, whose
+  descriptions are the reference of each field and value
 
 **Where each old field went.** The maintainer dropped spec 161's answer on the condition that the
 graph covers everything it answered. Each field of `model.ItemAnswer`, `model.GoalAnswer`, their
@@ -628,6 +639,178 @@ edge's `clears`, `detail.walk`, `detail.reason`, `detail.until`, `detail.session
 `detail.walk_error`, `detail.tier`, `detail.facts.goal` and `--view take` go with no compatibility
 period, as section 6's did.
 
+### 10. Amended by #4047: items show --schema
+
+Adds: `items show --schema`, `ItemsSchema`, `src/shipmill/domain/items/json_schema.py`, `json_schema.meant`, `json_schema.SHARED`, `src/shipmill/ops/item_schema.py`, `item_schema.schema`, `item_schema.REFUSAL`, `item_schema.PULL_ROWS`, `item_schema.UNSHARED`, `views.base.schema_lines`, `tests/test_s162_items_schema.py`
+
+`shipmill items show --schema` prints the JSON Schema of the answer section 9 gives, as `shipmill
+status --schema` prints status's (S-009-40, D-263), so a reader learns what each field and each
+value means from the command itself. It changes `src/shipmill/commands/items_show.py`,
+`src/shipmill/views/items_show.py`, `src/shipmill/views/status.py`, `src/shipmill/views/base.py`
+and `src/shipmill/domain/gate/status_schema.py`, adds `src/shipmill/domain/items/json_schema.py` and
+`src/shipmill/ops/item_schema.py`, and changes no field or value of `items show`'s answer nor any
+byte of `status --schema`'s: status's schema takes from the moved module only what it has today,
+and gains no definition.
+
+**The flag.** `items show --schema` prints the schema and reads nothing: it needs no number, opens
+no checkout's item cache, reads no config and makes no call to GitHub. `run` returns
+`ItemsSchema(NAME, item_schema.schema())`, a new `ops.Result` of
+`src/shipmill/commands/items_show.py` beside `ItemsShown`, before it builds a `Sources` or calls
+`read`, as `status`'s `run` returns `StatusSchema`. The number becomes optional to the parser
+alone: without `--schema` a missing number is refused as today (exit 2, `BAD_ARGUMENTS`), and
+`--schema` with a number, `-R`, `--fresh` or `--view` exits 2 with `--schema goes alone: it
+describes every form of the answer`. `--json`, `--text` and neither print the same JSON: the
+schema is JSON whatever the format, through `views.base.schema_lines`, the function
+`views/status.py`'s `described` is today, lifted to `src/shipmill/views/base.py` and used by both
+views. The help names it: `--schema describes each field of the JSON`. It is a flag of an existing
+command, so D-260's naming rule for commands doesn't change.
+
+**One schema for every form.** The schema is `oneOf` the answer and the refusal. The answer is the
+object `items show N --json` and `items show G-n --json` print in each `--view` (spec 163's views
+keep the graph's keys), `ok` true and `command` `items show` first; the refusal is `ops.Failure` as
+it prints, `ok` false, its `command` and its `refusals`, each `item_schema.REFUSAL`. Every object
+that prints a type's fields is closed (`additionalProperties` false) and lists every field as
+required, since `present.json_of` prints each field, null or not. A map is no such object:
+`nodes`, keyed by each ref's text (S-162-2), is an object whose `propertyNames` is the item ref
+definition below and whose `additionalProperties` is `$defs.node`, and it requires no key.
+
+**Refs.** `status --schema`'s `ref` definition, `owner/name#N`, takes a numbered item alone. A ref
+of `items show`'s answer (`root`, a key of `nodes`, an edge's `src` and `dst`, a condition's `on`,
+the refs of `detail.facts`) may be a goal's, `owner/name G-n` as `ItemRef.__str__` prints it, so
+the items schema gives them its own `item_ref` definition: `oneOf` the shared `ref` and a
+`goal_ref`, `^[^/\s]+/[^/#\s]+ G-[1-9][0-9]*$`. `closed.by`, always a pull request, takes `ref`
+itself.
+
+**Built from the answer's types, by status's code.** The helpers `status --schema` is written
+with (`values`, `value_or_null`, `text`, `text_or_null`, `count`, `flag`, `flag_or_null`, `ref`,
+`or_null`, `many`, `fields`, `DIALECT` and the `Word` and `Schema` types of
+`src/shipmill/domain/gate/status_schema.py`) move to `src/shipmill/domain/items/json_schema.py`, which
+`status_schema.py` imports back, so both schemas are written by the same code. The module is in
+the `items` area, not at the top of `src/shipmill/domain/`, which holds the base alone (D-226):
+its shared definitions take `Holder` and `item_rules.STATES` from `items`, the `gate` area's
+`status_schema.py` may import `items` by `AREA_MAY_IMPORT`, and `ops` may import any of domain,
+so no row of that table grows. It declares no class, so D-226's one name per area holds.
+`src/shipmill/ops/item_schema.py` lives under `ops` because the refusal's `code` and `next` are `ops.refusal.Code` and
+`ops.refusal.Next`; it imports the domain types and reads nothing. Every object of the schema
+is written beside the type it describes, and a test holds each one's properties, in order, against
+that type's fields: `$defs.node` against `Node`, `edge` against `Edge`, `condition` against
+`ItemCondition`, `detail` against `Detail`, `pull` against `PullShown`, `closed` against
+`ClosedShown`, `goal_facts` against `GoalFacts`, `goal_end` against `GoalEnd`, `item_facts` against the keys
+`item_answer.facts_record` gives, `verdict` against the keys `ShownVerdict.record` gives,
+`refusal` against `ops.result.Reported`, and the answer and the refusal against `ItemsShown` and
+`ops.result.Failure`. So a field added to a type without its description fails that test, as
+S-009-40's does for status (D-263: a change of the answer changes the schema in the same pull
+request).
+
+**Every field described, every value given its meaning.** Each property has a description. Each
+closed set of values is an enum written `oneOf` one `const` per value, each `const` with the
+value's own description, by `json_schema.meant(kind, meanings, said)`, which refuses to build when
+`meanings` lacks a value of `kind` or names one it lacks. The values come from the types, never a
+copy:
+
+- `edge.type`: `EdgeType`'s eight, each saying which way the edge points (`src` waits on `dst` for
+  the six blocking types, `src` is part of `dst` for `part_of`, `src`, a pull request, closes `dst`
+  for `closes`) and where it comes from (section 1's table)
+- `node.kind`: `Kind`'s `issue`, `pull` and `goal`
+- `node.holder`, `detail.own` and `condition.who`: `Holder`'s seven in S-094-5's order, each with
+  who moves the item (`postponed`: nobody until its postponement's revisit, a line of its own in
+  spec 094; `attention`: the gate's own record holds it; `elsewhere`: an item of another repo;
+  `people`: an assignee or the reporter)
+- `node.state`: the names of `item_rules.STATES` for an issue, each described by its row's `fact`
+  (the fact on GitHub that gives it, spec 127); the watch rows `item_rules.pull_row` gives an open
+  pull request, each in `item_schema.PULL_ROWS` with its meaning; and `goal_state.GOAL_STATES` for
+  a goal, each with its meaning
+- `closed.outcome`: `Outcome`'s `merged`, `completed` and `declined`
+- `detail.verdict.word`: `verdict.VERDICT_WORDS` and `QUEUED`, each with what the merge gate
+  means by it
+- `pull.checks`: `Rollup`'s (`src/shipmill/domain/items/item.py`) `SUCCESS`, `FAILURE`,
+  `PENDING`, `ERROR` and `EXPECTED`
+- a refusal's `code`: `ops.refusal.Code`'s, each described by the rule it names (its `source`),
+  and its `next`: `ops.refusal.Next`'s `you`, `maintainer` and `gate`
+
+The free texts stay strings, each described: a node's `title` and `unread`, a condition's
+`missing`, `detail.step`, `detail.unknown`'s entries (a marker a newer shipmill wrote, named by
+where it stands), `detail.verdict_error` and `detail.by`.
+
+**What null means, field by field.** Every property that can be null says in its description what
+null means there, and whether it means "none" (there is nothing to give) or "not read" (no read in
+hand says). Where one field's null covers both, its description names the field beside it that
+tells them apart; no value of the answer changes for it:
+
+- `node.open`, `node.kind`, `node.title`: null only for a node that wasn't read (`unread` set)
+- `node.state`: null for a node that wasn't read (`unread` set), for a closed item (`open` false:
+  no state is derived for a closed item; `detail.closed` says how the root ended), and for an open
+  pull request no watch row names (none)
+- `node.holder`: null for a closed item (`open` false) and a node that wasn't read (`unread` set)
+- `node.ready`: null only for a truncated node (`truncated` true: its take isn't worked out)
+- `node.url`: null only for a goal
+- `detail.own`: null for a goal and a closed root; it is the holder the root's state names, before
+  its conditions, where `holder` is the one its conditions give (section 9)
+- `detail.goals`: null when no read says, an empty list when a read names no goal (section 9)
+- `detail.verdict`: null for an issue and a goal, and for a pull request with no verdict stored at
+  its head or one that couldn't be read, `detail.verdict_error` then saying why
+- `pull.conflicts`: null while GitHub hasn't worked it out; `pull.checks`: null when the head has
+  no checks; `pull.review_missing`: null as section 9 gives it, `detail.verdict` and
+  `detail.verdict_error` saying which case it is
+- `detail.pull`: null for an issue and a goal; `detail.closed`: null while the root is open;
+  `closed.outcome`, `closed.at` and `closed.by`: null as section 9 gives each
+
+**Words both schemas use, defined once.** `json_schema.SHARED` holds the definitions and the
+descriptions that mean the same in both schemas, and both take them from it, each with the text
+`status --schema` gives it today: the `ref` and `time` definitions; the description of `command`
+(`The command that answered`), of whether a pull request conflicts with its base branch
+(`conflicts`), of an item's page (`ITEM_URL`) and of a goal's horizon (status's `goal.by`, `items
+show`'s `detail.by`). A field that can be null takes the shared text and adds its own null case
+after `; `, as status's `work.url` adds `; null for work about none` to `ITEM_URL` today, so the
+shared text, not the null case, is what both say alike. It also holds the definitions of a holder (`Holder`'s values and meanings) and of an
+issue's state (the state table's names and facts), which `items show` takes; status's answer names
+no holder and no issue state today, so its schema doesn't take them and gains no definition. So
+`status --schema` prints the same bytes as before.
+
+A field name both schemas use is shared when each of its occurrences in both has a description
+that is a text of `json_schema.SHARED`, or that text followed by `; ` and a null case; every other
+one is on `item_schema.UNSHARED`, the name with why it
+differs. Today the names both use are `ok`, `command`, `ref`, `title`, `url`, `kind`, `state`,
+`verdict`, `unread`, `goals`, `next`, `step`, `on`, `at`, `by`, `checks`, `conflicts` and `fix`.
+`command` and `conflicts` are shared; the rest are on `UNSHARED`:
+
+- `ok`: true in an answer, false in `items show`'s refusal form, which status's schema lacks, and
+  in status's `machinery` whether its problems are empty
+- `ref`: status's is a numbered item and each field adds its own null case; a ref of `items show`'s
+  facts may be a goal's
+- `title`, `url`: status describes each several ways (an item's, a step's, a workflow run's), and
+  `url` is also a workflow run's page there
+- `kind`: status's `WorkKind` and `ProblemKind`, `items show`'s `Kind`
+- `state`: status's `GoalState` words for a goal, `items show`'s issue states, pull request rows
+  and `goal_state.GOAL_STATES`
+- `verdict`: status's verdict on the whole factory, `items show`'s stored merge verdict
+- `unread`: status's list of parts no read covers, `items show`'s why a node wasn't read
+- `goals`: status's open goals of the direction, `items show`'s ids of the goals the root serves
+- `next`: status's work an agent can take, a refusal's who takes the fix
+- `step`: status's step of the maintainer's, `items show`'s hand-off step (spec 017), as spec 009
+  says
+- `on`: status's `On`, what an item waits on; `items show`'s item a condition is on, and the date a
+  goal ended (`GoalEnd.on`)
+- `at`: status's merge time, `items show`'s close time
+- `by`: `items show`'s `closed.by` is a pull request, though its `detail.by` takes the shared
+  horizon
+- `checks`: status's `CommitChecks` words, `items show`'s `Rollup`'s
+- `fix`: status's command or words that clear a problem, a refusal's command that clears it
+
+Giving `checks`, a goal's `state` or `kind` one vocabulary would change an answer's values, which
+this section doesn't do.
+
+**The skills name it.** Where a skill tells a session to read `items show`'s JSON or names a field
+of it, the same paragraph names `items show --schema` for what each field means:
+`skills/github-pr-triage/references/landing.md` (its stored verdict read through `items show <n>
+--json`), `skills/github-ship-watch/references/item-status.md` (its paragraph on `ready`,
+`conditions` and `holder`) and `skills/github-issue-triage/references/comments.md` (its hand-off
+pair's `detail.step`). `docs/domain-inventory.md` names `src/shipmill/domain/items/json_schema.py` and
+`src/shipmill/ops/item_schema.py` beside `status_schema.py`.
+
+**Release.** The build's changelog fragment has an `### Added` entry: `items show --schema` prints
+the answer's JSON Schema, with the meaning of each field and value, and reads nothing.
+
 ## Acceptance criteria
 
 - S-162-1: `model.EdgeType` has exactly `waits_on`, `stack`, `spec`, `hold`, `revert`, `veto`,
@@ -858,6 +1041,58 @@ period, as section 6's did.
   reads `holder` `agent`; a waiter's blocker condition's `who` equals the blocker node's `holder`,
   on a chain of three and on a cycle of two; `src/shipmill/ops/item_answer.py` calls no
   `model.chain`
+- S-162-36: `items show --schema` exits 0 and prints the same JSON with `--json`, with `--text` and
+  with neither, equal to `item_schema.schema()`, which `jsonschema.Draft202012Validator.check_schema`
+  accepts; run with `--repo` naming no checkout, a `Sources` whose every read raises and a logging
+  `gh` runner, it makes no `gh` run and creates no item cache file; `items show` with neither a
+  number nor `--schema` exits 2 with `BAD_ARGUMENTS`, and `--schema` with a number, with `-R`, with
+  `--fresh` and with `--view` each exits 2 naming `--schema goes alone`; `items show --help` names
+  `--schema`
+- S-162-37: `items show N --json` validates against `item_schema.schema()` for an open issue in
+  each state of `item_rules.STATES` a fixture of the state table gives, an open pull request in
+  each row of `item_schema.PULL_ROWS` and in none, a merged pull request, a pull request closed
+  unmerged, an issue closed as completed by a pull request and one closed as not planned, a root
+  with an unread link and one with a truncated node, each in every `--view`; so does `items show
+  G-n --json` for a goal, whose `root` and `nodes` key `owner/name G-n` match `item_ref`, and the
+  refusal `items show` prints for an item that can't be read; a hand-built answer missing a
+  required field, one with a key no type has, one with a value outside an enum, and one whose
+  `nodes` has a key that is no item ref each fail validation, while an answer whose `nodes` holds
+  any number of refs passes
+- S-162-38: a walk of `item_schema.schema()`, `$ref`s followed, finds a description on every
+  property, on every `oneOf` branch that is a `const`, and on every `$defs` entry that is an
+  object; no bare `enum` keyword; each property that admits null has a description that contains
+  `null`; `json_schema.meant` refuses to build when its meanings lack a value of its kind or name
+  one the kind lacks, naming that value; and the descriptions of `node.state`, `node.holder` and
+  `node.open` name `unread`, of `node.state` and `node.holder` name `open`, and of
+  `detail.verdict` name `detail.verdict_error`
+- S-162-39: each object of the schema lists, in order, the fields of the type section 10 pairs it
+  with (`Node`, `Edge`, `ItemCondition`, `Detail`, `PullShown`, `ClosedShown`, `GoalFacts`,
+  `GoalEnd`, `ops.result.Reported`, `ItemsShown`, `ops.result.Failure`, and the keys of
+  `item_answer.facts_record` and `ShownVerdict.record`); the values of `edge.type`, `node.kind`,
+  `node.holder`, `closed.outcome`, `pull.checks`, a refusal's `code` and `next`, and
+  `detail.verdict.word` are exactly those of `EdgeType`, `Kind`, `Holder`, `Outcome`, `Rollup`,
+  `ops.refusal.Code`, `ops.refusal.Next`, and `verdict.VERDICT_WORDS` with `QUEUED`; `node.state`'s
+  are exactly the names of `item_rules.STATES`, the rows of `item_schema.PULL_ROWS` and
+  `goal_state.GOAL_STATES`, each issue state described by its row's `fact`; and over the
+  fixtures of `item_rules.pull_row`'s tests every row it gives is in `item_schema.PULL_ROWS`
+- S-162-40: the `ref` and `time` definitions of both schemas, and the holder and issue state
+  definitions of `item_schema.schema()`, are the objects `json_schema.SHARED` holds, and
+  `status_schema.schema()` has no holder or issue state definition; the set of property names
+  that occur in both `status_schema.schema()` and `item_schema.schema()`, at any depth, is exactly
+  the names whose every occurrence in both has a description that is a text of
+  `json_schema.SHARED` (alone, or followed by `; ` and a null case) together with the names on
+  `item_schema.UNSHARED`, each with a reason, and no name is both shared and on `UNSHARED`; on the schemas of this section that
+  is `command` and `conflicts` shared, and `ok`, `ref`, `title`, `url`, `kind`, `state`, `verdict`,
+  `unread`, `goals`, `next`, `step`, `on`, `at`, `by`, `checks` and `fix` on `UNSHARED`, so a new
+  name both schemas use fails the test until it is shared or listed; `status --schema` prints the
+  same bytes as before the build, held by a test that compares `status_schema.schema()` with a
+  copy of today's schema kept in the test, and S-009-40's tests pass unchanged
+- S-162-41: `skills/github-pr-triage/references/landing.md`,
+  `skills/github-ship-watch/references/item-status.md` and
+  `skills/github-issue-triage/references/comments.md` each name `items show --schema` in the
+  paragraph that names `items show`'s JSON or a field of it, and a test finds that every paragraph
+  under `skills/` that names `items show` beside `--json`, `detail.`, `ready` or `conditions`
+  names `items show --schema` too
 
 ## Out of scope
 
@@ -883,6 +1118,11 @@ period, as section 6's did.
   --dry-run --walk`), which #4040 joins to the state this answer gives; a new read of GitHub for
   the answer's pull request or closed facts: each comes from the facts in hand or the stored
   verdict
+- Amended by #4047: a change of any value of `items show`'s answer so that one null never means
+  both "none" and "not read" (section 10 documents each null and the field that tells its cases
+  apart instead); one vocabulary for the fields on `item_schema.UNSHARED` (`checks`, a goal's
+  `state`, `kind`); `Holder.POSTPONED` staying a holder (spec 094); a refusal form in `status
+  --schema`; a schema for `claim N --build`'s take or any other command's answer
 
 ## Decisions relied on
 
@@ -902,14 +1142,19 @@ period, as section 6's did.
 - D-214
 - D-216
 - D-217
+- D-226
 - D-245 (as D-268 amends it for `items show`'s holder)
+- D-260
+- D-263
 - D-268
+- D-270
 
 ## Issues
 
 - shipmill/shipmill#3120: S-162-1, S-162-2, S-162-3, S-162-4, S-162-5, S-162-6, S-162-7, S-162-8, S-162-24
 - shipmill/shipmill#3121: S-162-9, S-162-10, S-162-11, S-162-12, S-162-13, S-162-14, S-162-15, S-162-16, S-162-17, S-162-18, S-162-19, S-162-20, S-162-21, S-162-22, S-162-23
 - shipmill/shipmill#4046: S-162-25, S-162-26, S-162-27, S-162-28, S-162-29, S-162-30, S-162-31, S-162-32, S-162-33, S-162-34, S-162-35
+- shipmill/shipmill#4047: S-162-36, S-162-37, S-162-38, S-162-39, S-162-40, S-162-41
 
 ## Verification
 
