@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.477.0] - 2027-01-02
+
+### Changed
+
+- When the gate takes an item again, `status` (its text and `next`'s `retry_when`), `factory`'s gate line, the gate's log and the gate listing's reasons now print the time as `2026-10-08 02:00Z`, the format `status` already uses for every other time, in place of `2026-10-08 02:00 UTC` (#4032)
+
 ## [0.476.0] - 2027-01-02
 
 ### Fixed
@@ -6951,7 +6957,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.476.0...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.477.0...HEAD
+[0.477.0]: https://github.com/shipmill/shipmill/compare/v0.476.0...v0.477.0
 [0.476.0]: https://github.com/shipmill/shipmill/compare/v0.475.0...v0.476.0
 [0.475.0]: https://github.com/shipmill/shipmill/compare/v0.474.1...v0.475.0
 [0.474.1]: https://github.com/shipmill/shipmill/compare/v0.474.0...v0.474.1
