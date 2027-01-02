@@ -13,6 +13,7 @@ from shipmill.commands import factory
 from shipmill.commands.status import Config
 from shipmill.domain.gate.change_check import Pull as ChangedPull
 from shipmill.domain.gate.credential_pause import CAUSES, CredentialPause, holding
+from shipmill.domain.gate.decision import walk_decided
 from shipmill.domain.gate.gate_records import (
     TICK_ACTIONS,
     Action,
@@ -24,6 +25,7 @@ from shipmill.domain.gate.gate_records import (
     InFlight,
     Landed,
     TickRecord,
+    WalkRun,
 )
 from shipmill.domain.gate.gate_session import GateSession
 from shipmill.domain.gate.hand_items import items_now
@@ -543,6 +545,45 @@ def test_s009_63_no_reader_says_an_item_waits_that_the_walk_hands_out(
         assert waits is (found.item is None), (now, work, read.again)
         assert (work.taken_by is TakenBy.NOBODY) is (work.retry_on is AgainOn.CHANGE)
         assert not waits or work.retry_at is None or work.retry_at > now
+
+
+SAID_TIME = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d UTC")
+
+
+@pytest.mark.parametrize("days", [0, 3, 7])
+@pytest.mark.parametrize("given", HANDS.values(), ids=HANDS)
+def test_4032_the_log_the_quiet_line_and_the_idle_row_give_the_time_next_gives(given: Hand, days: int) -> None:
+    """#4032's Check: for the same hand, at each moment, the gate's log line, the QUIET line's `handed:` and the
+    GATE_IDLE row give the time `next` gives, each reading nothing of the pull request since the hand, as `next`
+    does with no list read after it"""
+    head = Head("a" * 40, "SUCCESS")
+    had, key, updated = replace(given, head=head), "PRS_OPEN #8", NOW - 2 * DAY
+    hands = {key: had}
+    agents = replace(gate().agents or cfg(), idle_days=days)
+    for now in MOMENTS:
+        placed = items_now([REPLIED], [], {8: True}, lambda: ["roman"])
+        read = with_again(gate(agents=agents, hands=hands), KeptItems(), now, placed)
+        (work,) = report(facts(REPLIED, gate=read, now=now, pulls=[OPEN_PULL])).next.items
+        times = set(SAID_TIME.findall(work.retry_when or ""))
+        # the log: the line of a walk that hands nothing, the hand it names held or marked idle by it
+        marks = {8: ref(9)} if had.waits is not None else {}
+        source = Source({3: [REPLIED]}, issued={8: updated}, pulls={8: ChangedPull(head, updated)}, named=marks)
+        swept = Swept(now, (), None)
+        found = walk(WalkInput(source, source.changes(None), swept, Handed(hands), now, RETRY, True, idle_days=days))
+        if found.item is None:
+            assert found.hand is not None
+            line = walk_decided(found, WalkRun(True, found.tiers, False), (), RETRY, True).reason
+            said = "it waits for a change" if found.hand.idle else f"retried {work.retry_when}"
+            assert said in line and set(SAID_TIME.findall(line)) <= times, (now, line, work)
+        # the QUIET line
+        flight = InFlight((), (), (8,), None, result=None).holding(Handed(hands), frozenset(), now, RETRY, days)
+        until = next((h.until for h in flight.handed if h.until is not None), None)
+        timed_ = work.retry_on in (AgainOn.TIME, AgainOn.UNKNOWN) and work.retry_at is not None
+        assert until == (work.retry_at if timed_ else None), (now, flight.handed, work)
+        # the GATE_IDLE row, after its `idle since <time> (<age> ago): `
+        for row in idle_rows(hands, now, days, {}, RETRY):
+            assert set(SAID_TIME.findall(row.detail.partition("): ")[2])) <= times, (now, row.detail, work)
+            assert ("on the next walk" in row.detail) is (work.retry_on is AgainOn.NOW), (now, row.detail, work)
 
 
 def triage_row(number: int, state: str, holder: str, **changed: object) -> TriageRow:

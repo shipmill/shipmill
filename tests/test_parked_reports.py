@@ -58,8 +58,9 @@ def test_s092_14_the_gate_idle_rows_three_endings(ws: ModuleType, tmp_path: Path
         "ISSUES NEW #5": since + "session s1 wrote nothing on it; waits on o/lib#12",
         "ISSUES NEW #6": since + "session s1, handed it after 3 d idle, wrote nothing on it; waits for a change",
         "ISSUES NEW #7": since + "session s1, handed it after 3 d idle, wrote nothing on it; waits on o/r#3",
+        # #4032: its time, 2026-11-13 09:30 UTC, passed before NOW, so taken_again hands it on the next walk
         "PRS_OPEN #8": since + "session s1 wrote nothing on it; waits for a change, or is handed again"
-        " 2026-11-13 09:30 UTC to name what it waits on",
+        " on the next walk to name what it waits on",
     }
 
 
