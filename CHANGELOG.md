@@ -7,6 +7,12 @@ bot.
 
 ## [Unreleased]
 
+## [0.479.0] - 2027-01-02
+
+### Changed
+
+- Specs 162 and 163 (`shipmill items show`) are amended so the answer is about the item alone: a node's `ready` and its conditions, each said once as a fact, take the place of the gate's `take`, `needs` and an edge's `clears`, and a node's holder is worked out from its conditions, the `who` of the first by precedence, else the holder its state names (#4045); the root's walk, reason, until, session, walk error and tier go, and it gains its link, its goals, a pull request's checks, conflicts, draft and reviewed head, and a closed item's outcome; the default view is the item and its direct links, `--view tree` the whole graph, and `--view take` goes; whether and when the gate takes an item stays in `shipmill status` and the gate's listing; both specs are `approved` again until built (#4046)
+
 ## [0.478.1] - 2027-01-02
 
 ### Fixed
@@ -6973,7 +6979,8 @@ bot.
   commit before tagging, then sync a stable release made off main back into main
 - `init` and `doctor` commands, and a setup skill for agents
 
-[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.478.1...HEAD
+[Unreleased]: https://github.com/shipmill/shipmill/compare/v0.479.0...HEAD
+[0.479.0]: https://github.com/shipmill/shipmill/compare/v0.478.1...v0.479.0
 [0.478.1]: https://github.com/shipmill/shipmill/compare/v0.478.0...v0.478.1
 [0.478.0]: https://github.com/shipmill/shipmill/compare/v0.477.0...v0.478.0
 [0.477.0]: https://github.com/shipmill/shipmill/compare/v0.476.0...v0.477.0
