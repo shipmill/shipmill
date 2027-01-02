@@ -231,6 +231,8 @@ class OthersWait:
     waits_for: str | None = None
     frees: int = 0
     outsider: bool | None = None
+    # #4036: the item's own page, by its kind; worked out from ref and that kind, so no part of what it is equal by
+    url: str | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,6 +247,12 @@ class Work:
     retry_on: AgainOn | None = None  # #4028: what the gate waits for before it takes it again; None: never handed out
     retry_at: dt.datetime | None = None  # and the time, or the one before which it doesn't (`Again.earliest`)
     retry_when: str | None = None  # the same in words (`Again.said`)
+    url: str | None = field(default=None, compare=False)  # #4036: as OthersWait's
+
+    @property
+    def waits(self) -> bool:
+        """#4036: whether the gate, which handed it out before, waits before it takes it again"""
+        return self.retry_on not in (None, AgainOn.NOW)
 
     def __post_init__(self) -> None:
         if (self.taken_by is TakenBy.NOBODY) is not bool(self.why):
@@ -294,13 +302,20 @@ class WaitsOnOthers:
 
 @dataclass(frozen=True, slots=True)
 class NextWork:
+    """#4036: now and waits_for_retry split the total as by_kind does: what can be taken now, and what the gate waits
+    to take again, which comes after it"""
+
     total: int
     by_kind: Mapping[str, int]
+    now: int
+    waits_for_retry: int
     items: tuple[Work, ...]
 
     @classmethod
     def of(cls, found: Sequence[Work]) -> NextWork:
-        return cls(len(found), split(found, WorkKind, lambda w: w.kind), tuple(found))
+        waiting = sum(1 for work in found if work.waits)
+        kinds = split(found, WorkKind, lambda w: w.kind)
+        return cls(len(found), kinds, len(found) - waiting, waiting, tuple(found))
 
 
 @dataclass(frozen=True, slots=True)

@@ -843,7 +843,7 @@ def yours_of(facts: Facts, placing: Placing, places: Mapping[int, Where]) -> lis
     return sorted(found, key=order)
 
 
-def theirs_of(facts: Facts, places: Mapping[int, Where]) -> list[OthersWait]:
+def theirs_of(facts: Facts, placing: Placing, places: Mapping[int, Where]) -> list[OthersWait]:
     """What waits on something else: what holds others until a person takes it up (#4015), then the item that holds
     most, then the newest"""
     behind, titles = freed(waits_of(facts, places)), titles_of(facts)
@@ -855,6 +855,7 @@ def theirs_of(facts: Facts, places: Mapping[int, Where]) -> list[OthersWait]:
             where.waits_for,
             behind.get(ref, 0),
             facts.outsiders.get(n),
+            placing.url(n),
         )
         for n, where in places.items()
         if isinstance(where, Theirs)
@@ -917,8 +918,9 @@ GOAL_BY_HAND = "no gate takes a goal's plan or review, so a person starts it"  #
 RETRO_WORK = "the weekly retro does it, which no gate runs"  # D-165
 
 
-def next_of(facts: Facts, places: Mapping[int, Where], runs: Sequence[LiveRun]) -> list[Work]:
-    """What an agent can take, in the order the gate's tiers take it, what frees most first in each, then the oldest"""
+def next_of(facts: Facts, placing: Placing, places: Mapping[int, Where], runs: Sequence[LiveRun]) -> list[Work]:
+    """What an agent can take: what can be taken now first, in the order the gate's tiers take it, what frees most
+    first in each, then the oldest; then what the gate waits to take again, the soonest first (#4036)"""
     behind, titles, repo = freed(waits_of(facts, places)), titles_of(facts), facts.repo
     taken = {ref for run in runs for ref in run.refs}
     rests, serves = gate_rests(facts), serves_of(facts, places)
@@ -946,8 +948,8 @@ def next_of(facts: Facts, places: Mapping[int, Where], runs: Sequence[LiveRun]) 
         who, why = by(ref)
         again = agains.get(number) if rests is None and who is not TakenBy.SESSION else None
         on, at, when = (None, None, None) if again is None else (again.on, again.earliest, again.said)
-        opener = facts.outsiders.get(number)
-        work = Work(ref, titles.get(number), kind, who, why, serves.get(number), opener, on, at, when)
+        opener, url = facts.outsiders.get(number), placing.url(number)
+        work = Work(ref, titles.get(number), kind, who, why, serves.get(number), opener, on, at, when, url)
         found.append((tier, -behind.get(ref, 0), number, work))
 
     for number, where in places.items():
@@ -976,7 +978,14 @@ def next_of(facts: Facts, places: Mapping[int, Where], runs: Sequence[LiveRun]) 
     for goal, said in goal_plans(facts, places).items():  # D-165: a goal's plan or review, no gate tick's
         work = Work(None, said, WorkKind.PLAN, TakenBy.NOBODY, GOAL_BY_HAND, (goal,))
         found.append((LAST_TIER, 0, 0, work))
-    return [work for *_, work in sorted(found, key=lambda entry: entry[:3])]
+
+    def order(entry: tuple[int, int, int, Work]) -> tuple[bool, bool, dt.datetime, int, int, int]:
+        """#4036: what can be taken now, in the gate's order; then what waits for a retry, the earliest first"""
+        tier, frees, number, work = entry
+        at = work.retry_at if work.waits else None
+        return work.waits, at is None, at or facts.now, tier, frees, number
+
+    return [work for *_, work in sorted(found, key=order)]
 
 
 # -- what runs -------------------------------------------------------------------------------
@@ -1390,12 +1399,12 @@ def report(facts: Facts) -> Report:
     placing = Placing(facts)
     places = placing.places()
     runs, yours = running_of(facts), yours_of(facts, placing, places)
-    work = next_of(facts, places, runs)
+    work = next_of(facts, placing, places, runs)
     return Report(
         facts.repo,
         runs,
         WaitsOnYou.of(yours),
-        WaitsOnOthers.of(theirs_of(facts, places)),
+        WaitsOnOthers.of(theirs_of(facts, placing, places)),
         NextWork.of(work),
         goals_of(facts, places),
         landed_of(facts),
