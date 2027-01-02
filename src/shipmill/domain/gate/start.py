@@ -416,6 +416,7 @@ def clauses(found: tuple[Held, ...]) -> tuple[Clause, ...]:
 LINKED = frozenset({"IN_PROGRESS", "AGENT_DRAFT", "AGENT_DRAFT_HELD"})
 REFUSER = {"maintainer": Holder.MAINTAINER, "gate": Holder.AGENT, "you": Holder.AGENT}
 CLOSED_CLEARS = "nothing: it is closed"
+RUN = "the gate's run of pr_gate.py at "  # what clears a pull request no verdict judged at its head
 
 
 @dataclass(frozen=True, slots=True)
@@ -590,7 +591,7 @@ def pull_take(subject: PullTake, holders: Mapping[ItemRef, Holder | None]) -> Ta
         if subject.error is not None:
             why = Because("verdict", None, subject.error, f"a read of {ref}'s stored verdict", Holder.AGENT)
         else:
-            run = f"the gate's run of pr_gate.py at {head}"
+            run = f"{RUN}{head}"
             why = Because("verdict", None, f"not judged at {head}", run, Holder.AGENT)
         return Take(Answer.UNKNOWN, Action.REVIEW, when, (why,))
     if verdict.word == "READY":
@@ -614,15 +615,47 @@ def pull_take(subject: PullTake, holders: Mapping[ItemRef, Holder | None]) -> Ta
 def take(subject: Subject, now: dt.datetime, holders: Mapping[ItemRef, Holder | None] | None = None) -> Take:
     """Spec 162 section 3: will the gate take this node, an issue, a pull request or a goal. An
     issue's rows read `holds` (D-186), never a second predicate; a pull request's its stored
-    verdict; a goal is planned by product intake, never taken. `holders` are the placed holders of
-    the nodes the entries name"""
-    found = holders or {}
+    verdict; a goal is planned by product intake, never taken. `holders` are the holders of the
+    nodes the entries name, each worked out from its own conditions (spec 162 section 9)"""
+    found = {} if holders is None else holders
     if isinstance(subject, IssueTake):
         return issue_take(subject, now, found)
     if isinstance(subject, PullTake):
         return pull_take(subject, found)
     goal = Because("goal", None, subject.needs, subject.needs, subject.holder or Holder.NOBODY)
     return Take(Answer.NO, Action.NONE, None, (goal,))
+
+
+# -- Spec 162 section 9 (#4046, D-268): a take's entry as a condition of the item, a fact with no
+# command in it. The take itself stays as section 3 gives it, so `claim N --build` prints it as
+# before; only `items show`'s conditions read these words
+
+COMMAND_WORDS = ("`", "shipmill ", "uvx ", "gh ", "pr_gate.py")
+ACCEPTANCE = "the maintainer's acceptance"
+MERGE_VERDICT = "a merge verdict at {head}"
+
+
+def commanded(text: str) -> bool:
+    """Whether a text holds a command, or a code span that may quote one"""
+    return any(word in text for word in COMMAND_WORDS)
+
+
+def missing(because: Because, state: str | None = None) -> str:
+    """S-162-28: the fact a take's entry says is missing, with no command in it: its clears as it
+    is, but the fact a row's run would give (a merge verdict at the head where the gate's run of
+    `pr_gate.py` was named), the maintainer's acceptance for a self-found issue, the state table's
+    fact (spec 127) in place of a state note that holds a command, and for a refusal whose fix is a
+    command the refusal cleared, a code span's marks left out"""
+    clears = because.clears
+    if because.clause == "verdict" and clears.startswith(RUN):
+        return MERGE_VERDICT.format(head=clears.removeprefix(RUN))
+    if because.clause == Clause.FOUND.value:
+        return ACCEPTANCE
+    if not commanded(clears):
+        return clears
+    if because.clause == "state":
+        return state_needs(state).replace("`", "")
+    return f"its {because.clause} refusal cleared"
 
 
 def unread_take(why: str) -> Take:

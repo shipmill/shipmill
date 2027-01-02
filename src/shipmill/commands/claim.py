@@ -11,18 +11,18 @@ from shipmill.commands import arguments
 from shipmill.commands.frame import At, Desk, desk, item_number
 from shipmill.commands.item_read import Host, ReadSettings, Sources, live
 from shipmill.domain.gate.claim import CLAIM_MINUTES, MINUTES_MAX, MINUTES_MIN, Claim, Holder, Until
-from shipmill.domain.items.graph import ItemGraph
 from shipmill.domain.reference import ItemRef
 from shipmill.forge.claim_refs import ClaimRefs
 from shipmill.ops.claim import HOLDER_ENV, NAME, Claimed, ClaimList, claim, listing, release
+from shipmill.ops.item_answer import Answered
 
 HELP = "claim an issue or pull request for a session, by a lease on GitHub that lapses by itself"
 
-type StartRead = Callable[[Desk[object], ItemRef, Claim | None], ItemGraph]
+type StartRead = Callable[[Desk[object], ItemRef, Claim | None], Answered]
 
 
-def start_now(here: Desk[object], item: ItemRef, other: Claim | None) -> ItemGraph:
-    """The item's graph read from GitHub now, by the settings of `origin/HEAD`"""
+def start_now(here: Desk[object], item: ItemRef, other: Claim | None) -> Answered:
+    """The item's graph and its take read from GitHub now, by the settings of `origin/HEAD`"""
     found = here.settings()
     settings = ReadSettings() if found is None else ReadSettings.of(found)
     return live(Sources.of(Host.now()), settings, here.top, item, other)

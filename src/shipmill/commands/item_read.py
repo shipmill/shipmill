@@ -23,7 +23,6 @@ from shipmill.domain.gate.claim import Claim
 from shipmill.domain.grammar import STABLE_TAG
 from shipmill.domain.items import label
 from shipmill.domain.items.goal import DirectionReads
-from shipmill.domain.items.graph import ItemGraph
 from shipmill.domain.items.item import ItemFacts
 from shipmill.domain.items.item_rules import RuleReads, TriageRules
 from shipmill.domain.items.listing import Listing
@@ -50,11 +49,12 @@ from shipmill.host.origin_head import kept_folder
 from shipmill.host.plugin_pin import verdict_rules
 from shipmill.ops import status_items
 from shipmill.ops.item_answer import (
+    Answered,
     ItemStore,
     Limits,
     StartOf,
     VerdictInputs,
-    answer,
+    answered,
     direction_of,
     held_of,
     no_start,
@@ -567,8 +567,9 @@ def opened(reading: Sources, settings: ReadSettings, top: Path, ref: ItemRef, fr
         cache.close()
 
 
-def live(reading: Sources, settings: ReadSettings, top: Path, ref: ItemRef, claim: Claim | None) -> ItemGraph:
-    """Spec 161 section 10 (D-217): ref's graph read live at a write: ref's repo's list read, ref
+def live(reading: Sources, settings: ReadSettings, top: Path, ref: ItemRef, claim: Claim | None) -> Answered:
+    """Spec 161 section 10 (D-217): ref's graph, and its take beside it (spec 162 section 9), read
+    live at a write: ref's repo's list read, ref
     and its drill read again, the open set within `cache_days` and the hold live, through the
     checkout's item cache, so the rows and the listing it read are written to it. It lists no other
     repo the drill reaches, as S-161-40's debugging read does. claim: another holder's live claim on
@@ -577,7 +578,7 @@ def live(reading: Sources, settings: ReadSettings, top: Path, ref: ItemRef, clai
     with opened(reading, replace(settings, triage=replace(settings.triage, headless=False)), top, ref, True) as found:
         cache = found.cache
         source: ItemStore = cache
-        return answer(
+        return answered(
             source,
             ref,
             gate_record(found.folder, ref.repo, found.own),

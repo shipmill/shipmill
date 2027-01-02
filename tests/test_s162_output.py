@@ -14,7 +14,22 @@ from pathlib import Path
 
 from shipmill import present
 from shipmill.commands.items_show import ItemsShown
-from shipmill.domain.items.graph import Action, Answer, Because, Detail, Edge, EdgeType, ItemGraph, Node, Take
+from shipmill.domain.items.graph import (
+    Action,
+    Answer,
+    Because,
+    ClosedShown,
+    Detail,
+    Edge,
+    EdgeType,
+    ItemGraph,
+    Node,
+    Outcome,
+    PullShown,
+    Take,
+    conditions_of,
+    ready_of,
+)
 from shipmill.domain.items.holder import Holder
 from shipmill.domain.items.kind import Kind
 from shipmill.domain.reference import ItemRef
@@ -22,7 +37,6 @@ from shipmill.ops import item_answer
 from shipmill.views import items_show as graph_view
 
 from .test_s158_item_cache import REPO, T0
-from .test_s162_take import invariants
 
 SRC = Path(present.__file__).parent.parent
 
@@ -42,15 +56,20 @@ ROOT = at(7)
 
 
 def node(take: Take | None, **fields: object) -> Node:
+    """A node whose readiness and conditions are read off take, as section 9 reads them; a
+    truncated one for none"""
+    opened = fields.get("open", True) is True
+    conditions = () if take is None else conditions_of(take, opened)
     found: dict[str, object] = {
         "kind": Kind.ISSUE,
         "title": "an issue",
+        "url": None,
         "labels": (),
         "open": True,
         "state": "TRIAGED",
         "holder": Holder.AGENT,
-        "needs": () if take is None else tuple(b.clears for b in take.because),
-        "take": take,
+        "ready": None if take is None else ready_of(take, opened, conditions),
+        "conditions": conditions,
         "truncated": take is None,
     }
     return Node(**(found | fields))  # type: ignore[arg-type]
@@ -83,7 +102,7 @@ def sample() -> ItemGraph:
         Answer.NO, Action.NONE, None, (Because("state", None, "reads IN_PROGRESS", "its pull", Holder.AGENT),)
     )
     nodes = {
-        LIB: Node(None, None, (), None, None, None, (), None, True, "HTTP 502"),
+        LIB: Node(None, None, None, (), None, None, None, None, (), True, "HTTP 502"),
         at(2): node(None, labels=("project",), title="the project"),
         at(3): node(three, title="a blocker\nwith a newline"),
         at(5): node(member, state="IN_PROGRESS", labels=("bug", "p1"), title="a sub-issue"),
@@ -93,49 +112,68 @@ def sample() -> ItemGraph:
         at(77): node(None, labels=("shipmill-hold",), holder=Holder.MAINTAINER, title="the hold"),
     }
     edges = (
-        Edge(at(3), ROOT, EdgeType.WAITS_ON, f"{REPO}#7 closing", cycle=True),
-        Edge(at(3), at(77), EdgeType.WAITS_ON, f"{REPO}#77 closing"),
-        Edge(ROOT, LIB, EdgeType.WAITS_ON, "acme/lib#4 closing"),
-        Edge(ROOT, at(3), EdgeType.WAITS_ON, f"{REPO}#3 closing"),
+        Edge(at(3), ROOT, EdgeType.WAITS_ON, cycle=True),
+        Edge(at(3), at(77), EdgeType.WAITS_ON),
+        Edge(ROOT, LIB, EdgeType.WAITS_ON),
+        Edge(ROOT, at(3), EdgeType.WAITS_ON),
         Edge(at(9), ROOT, EdgeType.WAITS_ON),
-        Edge(ROOT, at(77), EdgeType.HOLD, "#77 closing"),
+        Edge(ROOT, at(77), EdgeType.HOLD),
         Edge(at(5), ROOT, EdgeType.PART_OF),
         Edge(ROOT, at(2), EdgeType.PART_OF),
         Edge(at(8), ROOT, EdgeType.CLOSES),
     )
-    return ItemGraph(ROOT, T0, nodes, edges, Detail(step="run it"))
+    nodes[ROOT] = node(root_take, state="BLOCKED", title="the root", url=f"https://github.com/{REPO}/issues/7")
+    return ItemGraph(ROOT, T0, nodes, edges, Detail(step="run it", goals=("G-2",)))
 
 
+# proves: S-162-18 (amended by #4046)
+# proves: S-162-32
 def test_s162_18_graph_text_prints_every_part_of_a_graph_that_has_them() -> None:
     assert graph_text(sample()) == (
-        f"{REPO}#7 issue BLOCKED agent take=no/build the root\n"
-        f"take: no build when={(T0 + dt.timedelta(hours=1)).isoformat()}\n"
-        f"  blocker #3: waits on {REPO}#3; clears {REPO}#3 closing; who agent\n"
-        "  blocker acme/lib#4: waits on acme/lib#4; clears acme/lib#4 closing; who elsewhere\n"
-        "  hold #77: the release hold #77 is open; clears #77 closing; who maintainer\n"
+        f"{REPO}#7 issue BLOCKED agent ready=no the root\n"
+        f"link: https://github.com/{REPO}/issues/7\n"
+        f"  {REPO}#3 closing; on #3; who agent\n"
+        "  acme/lib#4 closing; on acme/lib#4; who elsewhere\n"
+        "  #77 closing; on #77; who maintainer\n"
+        "serves: G-2\n"
         "waits on:\n"
-        "  waits_on acme/lib#4 none none take=- acme/lib#4 closing (truncated) (unread: HTTP 502)\n"
-        f"  waits_on #3 TRIAGED agent take=no/build {REPO}#3 closing needs={REPO}#7 closing; {REPO}#77 closing"
-        " a blocker\\nwith a newline\n"
-        f"    waits_on #7 BLOCKED agent take=no/build {REPO}#7 closing needs={REPO}#3 closing; acme/lib#4 closing;"
-        " #77 closing (cycle) (seen) the root\n"
-        f"    waits_on #77 TRIAGED maintainer take=- {REPO}#77 closing [shipmill-hold] (truncated) the hold\n"
-        "  hold #77 TRIAGED maintainer take=- #77 closing [shipmill-hold] (truncated) (seen) the hold\n"
+        "  waits_on acme/lib#4 none none ready=- (truncated) (unread: HTTP 502)\n"
+        "  waits_on #3 TRIAGED agent ready=no a blocker\\nwith a newline\n"
+        "    waits_on #7 BLOCKED agent ready=no (cycle) (seen) the root\n"
+        "    waits_on #77 TRIAGED maintainer ready=- [shipmill-hold] (truncated) the hold\n"
+        "  hold #77 TRIAGED maintainer ready=- [shipmill-hold] (truncated) (seen) the hold\n"
         "members:\n"
-        "  part_of #5 IN_PROGRESS agent take=no/none needs=its pull [bug, p1] a sub-issue\n"
+        "  part_of #5 IN_PROGRESS agent ready=no [bug, p1] a sub-issue\n"
         "waited by:\n"
-        f"  waits_on #3 TRIAGED agent take=no/build {REPO}#7 closing needs={REPO}#7 closing; {REPO}#77 closing"
-        " (cycle) a blocker\\nwith a newline\n"
-        f"    waits_on #7 BLOCKED agent take=no/build {REPO}#3 closing needs={REPO}#3 closing; acme/lib#4 closing;"
-        " #77 closing (seen) the root\n"
-        "  waits_on #9 BLOCKED agent take=- (truncated) a waiter\n"
+        "  waits_on #3 TRIAGED agent ready=no (cycle) a blocker\\nwith a newline\n"
+        "    waits_on #7 BLOCKED agent ready=no (seen) the root\n"
+        "  waits_on #9 BLOCKED agent ready=- (truncated) a waiter\n"
         "part of: #2\n"
         "closed by: #8\n"
     )
 
 
-def test_s162_18_section_4_holds_on_the_hand_built_graph() -> None:
-    invariants(sample())
+# proves: S-162-32
+def test_s162_32_a_pull_request_root_prints_its_pull_line_and_a_closed_root_its_closed_line() -> None:
+    review = Take(Answer.YES, Action.REVIEW, None, ())
+    url = f"https://github.com/{REPO}/pull/8"
+    pull_node = node(review, kind=Kind.PULL, state=None, title="the pull", url=url)
+    shown = PullShown("FAILURE", True, False, None)
+    pull = ItemGraph(at(8), T0, {at(8): pull_node}, (), Detail(pull=shown, goals=()))
+    assert graph_text(pull) == (
+        f"{REPO}#8 pull agent ready=yes the pull\n"
+        f"link: {url}\n"
+        "pull: checks=FAILURE conflicts=yes draft=no review_missing=unknown\n"
+        "serves: none\n"
+    )
+    none_yet = ItemGraph(at(8), T0, {at(8): pull_node}, (), Detail(pull=PullShown(None, None, True, True)))
+    assert "pull: checks=none conflicts=unknown draft=yes review_missing=yes\n" in graph_text(none_yet)
+    closed = Take(Answer.NO, Action.NONE, None, (Because("state", None, "closed", "nothing", Holder.NOBODY),))
+    done = ClosedShown(Outcome.COMPLETED, T0, at(9))
+    issue = node(closed, open=False, state=None, holder=None, title="done")
+    text = graph_text(ItemGraph(at(7), T0, {at(7): issue}, (), Detail(closed=done)))
+    assert text == (f"{REPO}#7 issue closed ready=no done\nclosed: completed {T0.isoformat()} by #9\nserves: unknown\n")
+    assert "take=" not in text and "needs=" not in graph_text(sample())
 
 
 def test_s162_18_a_goal_whose_only_plan_is_closed_prints_the_plan_and_its_open_project() -> None:
@@ -153,9 +191,10 @@ def test_s162_18_a_goal_whose_only_plan_is_closed_prints_the_plan_and_its_open_p
     text = graph_text(graph)
     assert (
         "members:\n"
-        "  part_of #5 closed take=no/none needs=nothing [goal-plan] the plan\n"
-        "    part_of #6 TRIAGED agent take=yes/build [project] the project\n"
+        "  part_of #5 closed ready=no [goal-plan] the plan\n"
+        "    part_of #6 TRIAGED agent ready=yes [project] the project\n"
     ) in text
+    assert "serves:" not in text and "link:" not in text  # a goal has no page and serves none
     assert text.endswith("by: 2027-06-30\n")
 
 
@@ -163,9 +202,7 @@ def test_s162_18_an_issue_with_one_closing_pull_request_prints_its_closed_by_lin
     take = Take(Answer.YES, Action.BUILD, None, ())
     nodes = {at(7): node(take), at(8): node(None, kind=Kind.PULL)}
     graph = ItemGraph(at(7), T0, nodes, (Edge(at(8), at(7), EdgeType.CLOSES),), Detail())
-    assert graph_text(graph) == (
-        f"{REPO}#7 issue TRIAGED agent take=yes/build an issue\ntake: yes build\nclosed by: #8\n"
-    )
+    assert graph_text(graph) == (f"{REPO}#7 issue TRIAGED agent ready=yes an issue\nserves: unknown\nclosed by: #8\n")
     pull = ItemGraph(at(8), T0, {at(7): node(None), at(8): node(take, kind=Kind.PULL)}, graph.edges, Detail())
     assert "closes: #7\n" in graph_text(pull)
 
@@ -198,13 +235,36 @@ def test_s162_16_json_of_the_graph_names_its_fields_as_the_model_names_them() ->
     assert json.loads(present.render(shown, present.Format.JSON)) == record
     nodes = record["nodes"]
     assert isinstance(nodes, dict) and list(nodes) == [str(r) for r in sample().nodes]
-    assert nodes[f"{REPO}#7"]["take"]["because"][2] == {
-        "clause": "hold",
-        "on": f"{REPO}#77",
-        "reason": "the release hold #77 is open",
-        "clears": "#77 closing",
-        "who": "maintainer",
-    }
+    root = nodes[f"{REPO}#7"]
+    assert list(root) == [
+        "kind",
+        "title",
+        "url",
+        "labels",
+        "open",
+        "state",
+        "holder",
+        "ready",
+        "conditions",
+        "truncated",
+        "unread",
+    ]
+    assert root["conditions"][2] == {"missing": "#77 closing", "on": f"{REPO}#77", "who": "maintainer"}
+    assert root["ready"] is False and root["url"] == f"https://github.com/{REPO}/issues/7"
+    assert list(record["edges"][0]) == ["src", "dst", "type", "cycle"]  # type: ignore[index]
+    detail = record["detail"]
+    assert isinstance(detail, dict) and list(detail) == [
+        "own",
+        "step",
+        "verdict",
+        "verdict_error",
+        "unknown",
+        "by",
+        "facts",
+        "goals",
+        "pull",
+        "closed",
+    ]
     assert present.render(shown, present.Format.TEXT) == graph_text(sample())
 
 
@@ -274,12 +334,12 @@ def test_3177_a_closed_node_reads_closed_and_a_pulls_null_state_is_left_out() ->
         at(8): node(review, kind=Kind.PULL, state=None, holder=Holder.AGENT, title="the pull"),
     }
     graph = ItemGraph(at(7), T0, nodes, (Edge(at(8), at(7), EdgeType.CLOSES),), Detail())
-    assert graph_text(graph).splitlines()[0] == f"{REPO}#7 issue closed take=no/none an issue"
+    assert graph_text(graph).splitlines()[0] == f"{REPO}#7 issue closed ready=no an issue"
     pull = ItemGraph(at(8), T0, nodes, graph.edges, Detail())
-    assert graph_text(pull).splitlines()[0] == f"{REPO}#8 pull agent take=yes/review the pull"
+    assert graph_text(pull).splitlines()[0] == f"{REPO}#8 pull agent ready=yes the pull"
     nodes[at(9)] = node(Take(Answer.YES, Action.BUILD, None, ()))
     parent = ItemGraph(at(9), T0, nodes, (Edge(at(7), at(9), EdgeType.PART_OF), *graph.edges), Detail())
     members = graph_text(parent)
-    assert "  part_of #7 closed take=no/none needs=nothing an issue\n" in members
-    assert "    closes #8 agent take=yes/review the pull\n" in members
+    assert "  part_of #7 closed ready=no an issue\n" in members
+    assert "    closes #8 agent ready=yes the pull\n" in members
     assert "none none" not in members

@@ -37,16 +37,14 @@ MOVED = {
 }
 
 FILTERS = (
-    "NAMED_BY",
     "ahead",
     "behind",
     "kept",
     "member_project",
     "members",
-    "named_edge",
     "passes",
+    "view_item",
     "view_members",
-    "view_take",
     "view_tree",
     "view_waited_by",
     "view_waits",
@@ -187,9 +185,9 @@ def test_present_imports_the_filters_back_and_views_declares_none() -> None:
     """P-4, P-1: the filters and their walk are `domain.items.graph_filter`'s, which `present` imported
     back until build 11 made it generic (P-2), and `views` holds no graph filter name"""
     for name in FILTERS:
-        assert callable(getattr(graph_filter, name)) or name == "NAMED_BY", name
+        assert callable(getattr(graph_filter, name)), name
         assert not hasattr(present, name), name
-    assert [f.value for f in graph_filter.ItemGraphFilter] == ["tree", "take", "waits", "waited-by", "members"]
+    assert [f.value for f in graph_filter.ItemGraphFilter] == ["item", "tree", "waits", "waited-by", "members"]
     assert set(items_show.FILTERS) == set(graph_filter.ItemGraphFilter)
     assert not hasattr(views, "GraphView") and not hasattr(views, "ItemGraphFilter")
 

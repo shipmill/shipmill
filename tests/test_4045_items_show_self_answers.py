@@ -83,5 +83,6 @@ def test_4045_a_new_issues_answer_never_says_its_next_step(cache: Cache) -> None
     """The whole answer for an untriaged issue, as `items show --json` prints it"""
     rules = Rules({**S149_3.issues, ISSUE: Triaged("NEW", None, Holder.AGENT)}, S149_3.pulls)
     found = answer(cache, ISSUE, rules)
-    assert found.nodes[found.root].needs and FALLBACK not in found.nodes[found.root].needs
+    missing = [c.missing for c in found.nodes[found.root].conditions]  # #4046: the conditions say it once
+    assert missing and FALLBACK not in missing
     assert FALLBACK not in json.dumps(present.json_of(found))

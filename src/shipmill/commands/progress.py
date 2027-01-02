@@ -23,7 +23,7 @@ def held_by(here: Desk[ProgressHub], number: int) -> ItemGraph:
     """The item's graph read from GitHub now, by the settings of `origin/HEAD`"""
     found = here.settings()
     settings = ReadSettings() if found is None else ReadSettings.of(found)
-    return live(Sources.of(Host.now()), settings, here.top, ItemRef(here.repo, number), None)
+    return live(Sources.of(Host.now()), settings, here.top, ItemRef(here.repo, number), None).graph
 
 
 def run(argv: Sequence[str], at: At[ProgressHub] = desk, holds: Holds = held_by) -> ops.Effect[StatusRecorded]:

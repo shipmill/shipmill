@@ -6,13 +6,20 @@ skill's description names:
 
 | Question | Call |
 |---|---|
-| Will the gate take it, and if not, why | `items show N --view take` |
+| Is it ready, and if not, what it lacks | `items show N` (the item and its direct links, the default) |
+| Will the gate take it, and if not, why | `status <owner/name>` and `gate <owner/name> --dry-run --walk` |
 | What it waits on | `items show N --view waits` |
 | What waits on it | `items show N --view waited-by` |
 | What belongs to it, and which pull requests close it or its parts | `items show N --view members` |
-| The whole picture | `items show N` (the `tree` view, the default) |
+| The whole picture | `items show N --view tree` (the whole graph) |
 | What is open and who holds each | `gate <owner/name> --dry-run --walk` |
 | In what order the gate takes them | `gate <owner/name> --dry-run --walk --view tier` |
+
+`items show N` says what state the item is in: whether it is `ready`, the `conditions` that keep it
+there, each with what is `missing`, the item it is `on` and `who` clears it, its `holder`, its
+link, and for a pull request its checks, conflicts and review, for a closed item how it ended. It
+says nothing of the gate's queue: whether and when the gate takes an item, its hand, the hand's
+retry and the running session are `shipmill status`'s and the gate's listing's (spec 162 section 9).
 
 Read `items show N` as it is: it answers from the item cache, which shipmill's own writes keep
 current, and that is the read every workflow uses (D-211, D-217). `--fresh` reads everything

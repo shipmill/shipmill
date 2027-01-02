@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from shipmill.domain.errors import ShipmillError
-from shipmill.domain.items import graph, label
+from shipmill.domain.items import label
 from shipmill.domain.items import listing as items_listing
 from shipmill.domain.items.source import AS_IS
 from shipmill.domain.items.walk import GateRecord
@@ -45,9 +45,10 @@ def show(checkout: Path, forge: Forge, *words: str, now: dt.datetime = NOW) -> i
     )
 
 
-def as_is(cache: Cache, number: int, **fields: object) -> graph.ItemGraph:
-    """N's answer as the CLI asks for it by default: every bound `AS_IS`, the listing kept"""
-    return item_answer.answer(
+def as_is(cache: Cache, number: int, **fields: object) -> item_answer.Answered:
+    """N's answer as the CLI asks for it by default: every bound `AS_IS`, the listing kept, and its
+    take beside it (spec 162 section 9)"""
+    return item_answer.answered(
         cache,
         ref(number),
         GateRecord(),
@@ -61,9 +62,9 @@ def as_is(cache: Cache, number: int, **fields: object) -> graph.ItemGraph:
     )
 
 
-def fresh(cache: Cache, number: int, **fields: object) -> graph.ItemGraph:
-    """N's answer as the CLI asks for it under --fresh"""
-    return item_answer.answer(
+def fresh(cache: Cache, number: int, **fields: object) -> item_answer.Answered:
+    """N's answer as the CLI asks for it under --fresh, its take beside it"""
+    return item_answer.answered(
         cache,
         ref(number),
         GateRecord(),
@@ -167,8 +168,8 @@ def test_s161_33_a_kept_row_is_served_however_stale(cache: Cache, forge: Forge) 
     forge.put(issue(ISSUE, labels=label.Labels.of(["moved"]), waits_on=(ref(BLOCKER),)))
     del forge.item_reads[:]
     found = as_is(cache, ISSUE)
-    assert found.nodes[ref(ISSUE)].labels == () and forge.item_reads == []
-    assert fresh(cache, ISSUE).nodes[ref(ISSUE)].labels == ("moved",)
+    assert found.graph.nodes[ref(ISSUE)].labels == () and forge.item_reads == []
+    assert fresh(cache, ISSUE).graph.nodes[ref(ISSUE)].labels == ("moved",)
 
 
 # -- S-161-34: no kept listing is read once, never guessed

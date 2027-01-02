@@ -35,13 +35,14 @@ def still_open(graph: ItemGraph) -> list[ItemRef]:
 
 def with_holds(text: str, graph: ItemGraph) -> str:
     """The text, and after it one line per item that still holds the root: its state, or why it can't
-    be read, its holder in a code span, which mentions nobody, and its needs"""
+    be read, its holder in a code span, which mentions nobody, and what it needs: what each of its
+    conditions says is missing (spec 162 section 9)"""
     lines = []
     for ref in still_open(graph):
         node = graph.nodes[ref]
         state = str(node.state) if node.unread is None else f"unread: {_on_one_line(node.unread)}"
         holder = "none" if node.holder is None else node.holder.value
-        needs = "; ".join(map(_on_one_line, node.needs)) or "nothing named"
+        needs = "; ".join(_on_one_line(c.missing) for c in node.conditions) or "nothing named"
         lines.append(f"- {ref.shown(graph.root)}: {state}, holder `{holder}`, needs {needs}")
     return "\n".join([text.rstrip(), "", STILL_OPEN, *lines]) if lines else text
 

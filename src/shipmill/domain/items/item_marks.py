@@ -156,6 +156,15 @@ def goal_of(facts: ItemFacts, bot_login: str | None) -> GoalRef | None:
     return goals[0] if goals else None
 
 
+def goals_of(facts: ItemFacts, bot_login: str | None) -> tuple[GoalRef, ...]:
+    """Every goal an item's body says it serves, in order, each once: its own body's `item serves=`
+    pair, or the `read serves=` reading bound to a person's body (goal_of reads the first)"""
+    if facts.body is not None and facts.body.own:
+        found = own_item(facts)
+        return tuple(dict.fromkeys(found.serves)) if found is not None else ()
+    return tuple(dict.fromkeys(readings.serves(body_reading(facts, bot_login))))
+
+
 def depends_of(facts: ItemFacts, bot_login: str | None) -> list[ItemRef]:
     """What an item's body records it depends on beyond its relations (S-160-23): its own body's
     `item depends=` pair, or the `read depends=` reading bound to a person's body, each once in
