@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from graphql import GraphQLSchema
 
+import tests.graphql_scan as graphql_scan
 from tests import github_schema
 from tests.github_schema import problems, schema
 from tests.graphql_scan import Way, places, scan
@@ -93,6 +94,121 @@ def test_the_validator_reads_mutually_exclusive_leaves_as_github_does(github: Gr
     both = '{ repository(owner: "o", name: "r") { issueOrPullRequest(number: 1) {'
     assert problems(f"{both} ... on Issue {{ state }} ... on PullRequest {{ state }} }} }} }}", github) == []
     assert problems(f"{both} ... on Issue {{ state: title }} ... on Issue {{ state }} }} }} }}", github)
+
+
+def test_the_validator_lets_through_only_one_field_under_one_key(github: GraphQLSchema) -> None:
+    """The relaxation above is for one field, asked alike, whose leaf types differ by the parent's
+    type; two different fields under one key, at any depth, are refused as graphql-core refuses them"""
+    both = '{ repository(owner: "o", name: "r") { issueOrPullRequest(number: 1) {'
+    assert problems(f"{both} ... on Issue {{ x: state }} ... on PullRequest {{ x: state }} }} }} }}", github) == []
+    assert problems(f"{both} ... on Issue {{ x: title }} ... on PullRequest {{ x: number }} }} }} }}", github)
+    nested = "... on Issue { m: milestone { n: number } } ... on PullRequest { m: milestone { n: title } }"
+    assert problems(f"{both} {nested} }} }} }}", github)
+
+
+def test_the_scan_finds_a_bare_query_sent_through_a_sender_by_name(tmp_path: Path) -> None:
+    package = tmp_path / "shipmill"
+    package.mkdir()
+    (package / "bare.py").write_text(
+        textwrap.dedent(
+            """
+            from shipmill.forge.intake_runs import graphql_or_unreadable
+
+
+            def viewer(execute):
+                return graphql_or_unreadable(execute, "{ viewer { login } }", {})
+            """
+        ),
+        encoding="utf-8",
+    )
+    # a module holding none of the words query, mutation, subscription or graphql
+    (package / "pieces.py").write_text(
+        textwrap.dedent(
+            """
+            HEAD = "{ viewer { "
+
+
+            def login(run, fields):
+                return run.repository(run, '{ repository(owner: "o", name: "r") { ' + fields + " } }", {})
+
+
+            def named(run, fields):
+                return run(HEAD + fields + " } }", {})
+            """
+        ),
+        encoding="utf-8",
+    )
+    found = {(p.key, p.way) for p in scan(package, tmp_path)}
+    assert {
+        ("shipmill.bare:viewer", Way.WRITES),
+        ("shipmill.pieces:login", Way.WRITES),
+        ("shipmill.pieces:named", Way.WRITES),
+    } <= found
+    assert "shipmill.bare:viewer" in unregistered(p.key for p in scan(package, tmp_path))
+
+
+def test_the_scan_finds_a_whole_shorthand_query_and_no_braces_that_arent_one(tmp_path: Path) -> None:
+    package = tmp_path / "shipmill"
+    package.mkdir()
+    (package / "braces.py").write_text(
+        textwrap.dedent(
+            """
+            VIEWER = "{ viewer { login } }"
+            REPO = "{owner}/{repo}"
+            FIELDS = " { pageInfo { hasNextPage endCursor } nodes { "
+
+
+            def said(run, owner, name):
+                run("{owner}/{repo}".format(owner=owner, repo=name))
+                run('{"query": "x", "variables": {}}')
+                run(f"{owner}/{name} {{ x }}")
+                marker = f"{{{owner}}}"  # a placeholder, not a query, though its braces balance
+                return read(REPO, {"a": {"b": 1}})
+
+
+            def listed(run, fields):
+                return run(FIELDS + fields, {})
+            """
+        ),
+        encoding="utf-8",
+    )
+    # a selection handed to a sender as the whole query, as #1836 sent one, is a place the registry builds
+    assert {(p.key, p.way) for p in scan(package, tmp_path)} == {
+        ("shipmill.braces:VIEWER", Way.WRITES),
+        ("shipmill.braces:listed", Way.WRITES),
+    }
+
+
+def test_every_sender_in_src_is_one_the_scan_knows(found: dict[str, frozenset[Way]]) -> None:
+    named = graphql_scan.senders(found_places=found)
+    unknown = {name: key for name, key in named.items() if name not in graphql_scan.SENDERS}
+    assert unknown == {}, f"senders in src the scan doesn't know; add each to SENDERS in graphql_scan.py: {unknown}"
+    assert sorted(graphql_scan.SENDERS - set(named)) == [], "names in SENDERS no sender in src has any more"
+
+
+def test_a_sender_added_to_src_is_found(tmp_path: Path) -> None:
+    package = tmp_path / "shipmill"
+    package.mkdir()
+    (package / "new_sender.py").write_text(
+        textwrap.dedent(
+            """
+            def ask_github(execute, query, variables):
+                return execute(["gh", "api", "graphql", "-f", f"query={query}"])
+
+
+            def relay(execute, query):
+                return ask_github(execute, query, {})
+
+
+            def keyed(query):
+                return len(query)
+            """
+        ),
+        encoding="utf-8",
+    )
+    found = graphql_scan.senders(package, tmp_path)
+    assert found == {"ask_github": "shipmill.new_sender:ask_github", "relay": "shipmill.new_sender:relay"}
+    assert set(found) - graphql_scan.SENDERS == {"ask_github", "relay"}
 
 
 def test_a_query_added_to_src_that_no_entry_builds_fails_by_name(tmp_path: Path) -> None:

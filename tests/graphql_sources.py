@@ -4,7 +4,8 @@ found here by no entry, or an entry the scan no longer finds, fails the test by 
 
 An entry is one of:
 
-- Builds: the documents the place sends, built as sent. A constant is read as it is; a builder is
+- Builds: the documents the place sends, built as sent. A constant is read as it is, by its
+  attribute, so the test map selects the schema test when only the constant changes; a builder is
   called with representative arguments; a function or method that assembles its query inside is
   run against a Recorder, which stands in for the transport it is handed (a `run`, a `read`, a
   `graphql`, a gh argv runner) and stops it at its first GraphQL call with the document that call
@@ -30,13 +31,16 @@ from shipmill.domain.reference import ItemRef
 from shipmill.forge import (
     agent_as_person,
     area_reads,
+    budget,
     chain_reads,
     change_check,
     claim_refs,
+    credit_reads,
     finding_reads,
     fleet_reads,
     gate_gh,
     gate_threads,
+    goal_plan,
     goal_reads,
     held_merges,
     intake_queries,
@@ -44,13 +48,23 @@ from shipmill.forge import (
     item_facts,
     item_hub,
     item_list,
+    item_texts,
+    measure_reads,
+    merge_reads,
+    move_hub,
+    operate_gh,
     plan_filing,
+    pool_hub,
     pool_reads,
     product_counts,
+    pull_gh,
     reads,
     relation,
     release_reads,
+    repo_reads,
     retro_reads,
+    revert_hub,
+    run_reads,
     shipped_reads,
     triage_answers,
     triage_facts,
@@ -169,9 +183,9 @@ class Passes:
 type Entry = Builds | Sends | Passes
 
 
-def same(*names: str) -> Builds:
+def same(*texts: str) -> Builds:
     """The module-level constants of one place, read as they are"""
-    return Builds(lambda: [str(constant(name)) for name in names])
+    return Builds(lambda: list(texts))
 
 
 def sends(*keys: str) -> Sends:
@@ -182,9 +196,14 @@ def _forge(entries: Mapping[str, Entry]) -> dict[str, Entry]:
     return {FORGE + key: entry for key, entry in entries.items()}
 
 
-def _constants(*keys: str) -> dict[str, Entry]:
-    """Each module-level query constant, read as it is"""
-    return {FORGE + key: same(FORGE + key) for key in keys}
+def _constants(found: Mapping[str, str]) -> dict[str, Entry]:
+    """Each module-level query constant by its key, read as it is. The registry reads each by its
+    attribute (`budget.RATE_QUERY`), so the test map selects the schema test when one changes; the
+    key must name the constant it reads"""
+    wrong = sorted(key for key, text in found.items() if constant(FORGE + key) is not text)
+    if wrong:
+        raise ValueError(f"keys of tests/graphql_sources.py naming another constant than they read: {wrong}")
+    return {FORGE + key: same(text) for key, text in found.items()}
 
 
 TRANSPORT = "the transport every read of the module sends its caller's query through"
@@ -257,76 +276,78 @@ def _claims() -> list[str]:
 REGISTRY: dict[str, Entry] = {
     "shipmill.commands.state_triage:Run.triage": sends("triage_queries:DECLINED_QUERY", "repo_reads:DECIDED_PRS_PAGE"),
     **_constants(
-        "agent_as_person:QUERY",
-        "budget:RATE_QUERY",
-        "chain_reads:OPEN_ISSUES",
-        "chain_reads:OPEN_MILESTONES",
-        "chain_reads:MILESTONE_ISSUES",
-        "claim_refs:MOVE",
-        "credit_reads:CLOSES_QUERY",
-        "credit_reads:ISSUE_QUERY",
-        "fleet_reads:PULLS_QUERY",
-        "goal_plan:PLAN_QUERY",
-        "goal_plan:FILED_QUERY",
-        "intake_queries:OPEN_ISSUES",
-        "intake_queries:OPPORTUNITIES",
-        "intake_queries:DISCUSSIONS",
-        "intake_queries:OLDER_COMMENTS",
-        "intake_queries:TAGS",
-        "intake_queries:HELD_ITEM",
-        "intake_queries:PLAN_ISSUES",
-        "intake_queries:OLDER_PLAN_COMMENTS",
-        "intake_queries:PULLS",
-        "intake_queries:GOAL_REVIEWS",
-        "intake_queries:ACCEPTED_OPPORTUNITIES",
-        "intake_queries:OLDER_LABEL_EVENTS",
-        "intake_queries:HOME_CONFIG",
-        "intake_queries:ONE_PLAN",
-        "item_texts:QUERY",
-        "measure_reads:RELEASES",
-        "measure_reads:COMPARE",
-        "measure_reads:LINE",
-        "measure_reads:PULLS",
-        "measure_reads:ISSUE_COMMENTS",
-        "measure_reads:PULL_COMMITS",
-        "measure_reads:PULL_VERDICTS",
-        "measure_reads:PULL_FILES",
-        "measure_reads:DEPLOYMENTS",
-        "measure_reads:LABELLED",
-        "measure_reads:LABELLED_COMMENTS",
-        "measure_reads:DECIDED",
-        "measure_reads:THREAD_COMMENTS",
-        "measure_reads:LABELERS",
-        "measure_reads:PERMISSION",
-        "merge_reads:TAGS_QUERY",
-        "move_hub:EDITED",
-        "operate_gh:MARKS",
-        "pool_hub:LINKS",
-        "pull_gh:PARENT_QUERY",
-        "reads:DIRECTION_TREE",
-        "reads:DIRECTION_TEXT",
-        "relation:ITEM",
-        "relation:BLOCKERS",
-        "relation:PARENT",
-        "release_reads:_SHIPPED_QUERY",
-        "release_reads:_EXPEDITE_QUERY",
-        "repo_reads:DECIDED_PRS_PAGE",
-        "repo_reads:PR_FILES_PAGE",
-        "repo_reads:PR_COMMENTS_PAGE",
-        "repo_reads:DIRECTION_HISTORY",
-        "revert_hub:CLOSING",
-        "run_reads:REPO",
-        "triage_queries:COMMENTS_PAGE",
-        "triage_queries:TIMELINE_PAGE",
-        "triage_queries:REFS_PAGE",
-        "triage_queries:VETOABLE_PAGE",
-        "triage_queries:DECLINED_QUERY",
-        "triage_queries:SPEC_TEXT",
-        "triage_queries:INPUTS_QUERY",
-        "triage_queries:CHANGED_QUERY",
-        "upstream_reads:REPORTS",
-        "upstream_reads:REPORT",
-        "upstream_reads:COMMENTS",
+        {
+            "agent_as_person:QUERY": agent_as_person.QUERY,
+            "budget:RATE_QUERY": budget.RATE_QUERY,
+            "chain_reads:OPEN_ISSUES": chain_reads.OPEN_ISSUES,
+            "chain_reads:OPEN_MILESTONES": chain_reads.OPEN_MILESTONES,
+            "chain_reads:MILESTONE_ISSUES": chain_reads.MILESTONE_ISSUES,
+            "claim_refs:MOVE": claim_refs.MOVE,
+            "credit_reads:CLOSES_QUERY": credit_reads.CLOSES_QUERY,
+            "credit_reads:ISSUE_QUERY": credit_reads.ISSUE_QUERY,
+            "fleet_reads:PULLS_QUERY": fleet_reads.PULLS_QUERY,
+            "goal_plan:PLAN_QUERY": goal_plan.PLAN_QUERY,
+            "goal_plan:FILED_QUERY": goal_plan.FILED_QUERY,
+            "intake_queries:OPEN_ISSUES": intake_queries.OPEN_ISSUES,
+            "intake_queries:OPPORTUNITIES": intake_queries.OPPORTUNITIES,
+            "intake_queries:DISCUSSIONS": intake_queries.DISCUSSIONS,
+            "intake_queries:OLDER_COMMENTS": intake_queries.OLDER_COMMENTS,
+            "intake_queries:TAGS": intake_queries.TAGS,
+            "intake_queries:HELD_ITEM": intake_queries.HELD_ITEM,
+            "intake_queries:PLAN_ISSUES": intake_queries.PLAN_ISSUES,
+            "intake_queries:OLDER_PLAN_COMMENTS": intake_queries.OLDER_PLAN_COMMENTS,
+            "intake_queries:PULLS": intake_queries.PULLS,
+            "intake_queries:GOAL_REVIEWS": intake_queries.GOAL_REVIEWS,
+            "intake_queries:ACCEPTED_OPPORTUNITIES": intake_queries.ACCEPTED_OPPORTUNITIES,
+            "intake_queries:OLDER_LABEL_EVENTS": intake_queries.OLDER_LABEL_EVENTS,
+            "intake_queries:HOME_CONFIG": intake_queries.HOME_CONFIG,
+            "intake_queries:ONE_PLAN": intake_queries.ONE_PLAN,
+            "item_texts:QUERY": item_texts.QUERY,
+            "measure_reads:RELEASES": measure_reads.RELEASES,
+            "measure_reads:COMPARE": measure_reads.COMPARE,
+            "measure_reads:LINE": measure_reads.LINE,
+            "measure_reads:PULLS": measure_reads.PULLS,
+            "measure_reads:ISSUE_COMMENTS": measure_reads.ISSUE_COMMENTS,
+            "measure_reads:PULL_COMMITS": measure_reads.PULL_COMMITS,
+            "measure_reads:PULL_VERDICTS": measure_reads.PULL_VERDICTS,
+            "measure_reads:PULL_FILES": measure_reads.PULL_FILES,
+            "measure_reads:DEPLOYMENTS": measure_reads.DEPLOYMENTS,
+            "measure_reads:LABELLED": measure_reads.LABELLED,
+            "measure_reads:LABELLED_COMMENTS": measure_reads.LABELLED_COMMENTS,
+            "measure_reads:DECIDED": measure_reads.DECIDED,
+            "measure_reads:THREAD_COMMENTS": measure_reads.THREAD_COMMENTS,
+            "measure_reads:LABELERS": measure_reads.LABELERS,
+            "measure_reads:PERMISSION": measure_reads.PERMISSION,
+            "merge_reads:TAGS_QUERY": merge_reads.TAGS_QUERY,
+            "move_hub:EDITED": move_hub.EDITED,
+            "operate_gh:MARKS": operate_gh.MARKS,
+            "pool_hub:LINKS": pool_hub.LINKS,
+            "pull_gh:PARENT_QUERY": pull_gh.PARENT_QUERY,
+            "reads:DIRECTION_TREE": reads.DIRECTION_TREE,
+            "reads:DIRECTION_TEXT": reads.DIRECTION_TEXT,
+            "relation:ITEM": relation.ITEM,
+            "relation:BLOCKERS": relation.BLOCKERS,
+            "relation:PARENT": relation.PARENT,
+            "release_reads:_SHIPPED_QUERY": release_reads._SHIPPED_QUERY,
+            "release_reads:_EXPEDITE_QUERY": release_reads._EXPEDITE_QUERY,
+            "repo_reads:DECIDED_PRS_PAGE": repo_reads.DECIDED_PRS_PAGE,
+            "repo_reads:PR_FILES_PAGE": repo_reads.PR_FILES_PAGE,
+            "repo_reads:PR_COMMENTS_PAGE": repo_reads.PR_COMMENTS_PAGE,
+            "repo_reads:DIRECTION_HISTORY": repo_reads.DIRECTION_HISTORY,
+            "revert_hub:CLOSING": revert_hub.CLOSING,
+            "run_reads:REPO": run_reads.REPO,
+            "triage_queries:COMMENTS_PAGE": triage_queries.COMMENTS_PAGE,
+            "triage_queries:TIMELINE_PAGE": triage_queries.TIMELINE_PAGE,
+            "triage_queries:REFS_PAGE": triage_queries.REFS_PAGE,
+            "triage_queries:VETOABLE_PAGE": triage_queries.VETOABLE_PAGE,
+            "triage_queries:DECLINED_QUERY": triage_queries.DECLINED_QUERY,
+            "triage_queries:SPEC_TEXT": triage_queries.SPEC_TEXT,
+            "triage_queries:INPUTS_QUERY": triage_queries.INPUTS_QUERY,
+            "triage_queries:CHANGED_QUERY": triage_queries.CHANGED_QUERY,
+            "upstream_reads:REPORTS": upstream_reads.REPORTS,
+            "upstream_reads:REPORT": upstream_reads.REPORT,
+            "upstream_reads:COMMENTS": upstream_reads.COMMENTS,
+        }
     ),
     **_forge(
         {
@@ -485,7 +506,7 @@ REGISTRY: dict[str, Entry] = {
             ),
             "repo_gh:RepoGh.graphql": Passes(TRANSPORT),
             # TAGS_FIRST is TAGS_PAGE less its cursor, made by replace(), so the scan finds no place of its own
-            "repo_reads:TAGS_PAGE": same(FORGE + "repo_reads:TAGS_PAGE", FORGE + "repo_reads:TAGS_FIRST"),
+            "repo_reads:TAGS_PAGE": same(repo_reads.TAGS_PAGE, repo_reads.TAGS_FIRST),
             "retro_reads:_listing": Builds(
                 lambda: [
                     retro_reads.ISSUES,
