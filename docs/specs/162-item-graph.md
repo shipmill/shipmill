@@ -568,9 +568,12 @@ GitHub read beyond what spec 158, D-211 and D-217 make:
 - `pull`: for a pull request root, `PullShown`: `checks`, its head's check rollup word
   (`SUCCESS`, `FAILURE`, `PENDING`, `ERROR` or `EXPECTED`), null when its head has no checks;
   `conflicts`, true when its merge state is `DIRTY`, null when `UNKNOWN`, false otherwise;
-  `draft`; and `head_reviewed`, from the verdict `pr_gate.py` stored at its head (spec 159): false
-  when that verdict reads `UNREVIEWED`, true when it reads any other word, null when none is
-  stored at the head or it couldn't be read. Null for an issue and a goal
+  `draft`; and `review_missing`, whether a review is missing at its head, from the verdict
+  `pr_gate.py` stored at its head (spec 159): true when that verdict reads `UNREVIEWED`, false
+  when it reads `READY`, null when it reads any other word (`FAILED`, `PENDING`,
+  `NEEDS_DECISION` and the rest, which the merge gate returns before it judges the review, so
+  they say nothing of it), when none is stored at the head, or when it couldn't be read. Null
+  for an issue and a goal
 - `closed`: for a closed root, `ClosedShown`: `outcome`, `merged` for a merged pull request,
   `completed` for an issue closed as completed, `declined` for an issue closed as not planned or
   as a duplicate and for a pull request closed unmerged, null when the read gave no close reason;
@@ -588,7 +591,7 @@ direct links in both directions (spec 163 section 1 as amended by #4046); the wh
 **Text.** The root's line is its ref, kind, state, holder, `ready=yes` or `ready=no` and title;
 then a `link:` line with its `url`; then one line per condition, `  <missing>; on <ref>; who
 <who>` (`on` left out when null); for a pull request root a `pull:` line, `checks=<word|none>
-conflicts=<yes|no|unknown> draft=<yes|no> reviewed=<yes|no|unknown>`; for a closed root a
+conflicts=<yes|no|unknown> draft=<yes|no> review_missing=<yes|no|unknown>`; for a closed root a
 `closed:` line, `<outcome> <at>` and `by <ref>` when set; and a `serves:` line, the goals joined by
 `, `, `none` for an empty list and `unknown` for null. A tree line prints `ready=yes`, `ready=no`
 or `ready=-` where it printed the take, and no `clears` or `needs=`. The rest of section 5
@@ -812,9 +815,10 @@ period, as section 6's did.
 - S-162-30: for open pull request roots, `detail.pull` gives `checks` as the head's rollup word
   (`SUCCESS`, `FAILURE`, `PENDING`) and null for a head with no checks; `conflicts` true for merge
   state `DIRTY`, false for `CLEAN` and `BLOCKED`, null for `UNKNOWN`; `draft` as the pull request
-  is; and `head_reviewed` false for a stored verdict `UNREVIEWED` at its head, true for a stored
-  `READY` at its head, null with no verdict stored at its head; `detail.pull` is null for an
-  issue and a goal
+  is; and `review_missing` true for a stored verdict `UNREVIEWED` at its head, false for a stored
+  `READY` at its head, null for a stored `FAILED`, a stored `PENDING` and a stored
+  `NEEDS_DECISION` at its head, and null with no verdict stored at its head; `detail.pull` is
+  null for an issue and a goal
 - S-162-31: `detail.closed` is, for a merged pull request, `outcome` `merged`, `at` its
   `closed_at` and `by` null; for an issue closed as completed by pull request P, `completed`, its
   `closed_at` and `owner/name#P`; for an issue closed as completed by hand, `completed` and `by`
@@ -827,7 +831,7 @@ period, as section 6's did.
 - S-162-32: `present.graph_text` of an issue root prints its root line with `ready=yes` or
   `ready=no` and no `take=`, a `link:` line with its url, one line per condition and a `serves:`
   line (`unknown` for null goals); of an open pull request root also a `pull:` line with
-  `checks=`, `conflicts=`, `draft=` and `reviewed=`; of a closed issue root a `closed:` line with
+  `checks=`, `conflicts=`, `draft=` and `review_missing=`; of a closed issue root a `closed:` line with
   its outcome, time and `by #P`; no tree line carries `take=`, `needs=` or an edge's clears
 - S-162-33: no file under `skills/` and no line of `docs/flow.md`, `docs/foundation.md`,
   `docs/gate-walk.md`, `docs/state-model.md` or `docs/domain-inventory.md` names `--view take`,
