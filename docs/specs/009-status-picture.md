@@ -72,7 +72,8 @@ Each open issue and pull request is counted exactly once, whatever `--limit` say
 - `next`: an agent's work that waits for nothing: `land`, `build`, `verify` or `triage`, in the gate's order, and
   who takes it (`gate`, a running `session`, or `nobody` where no gate would as things are, such as under a hold)
 - `folded`: an issue its open pull request closes, counted as that pull request
-- `unplaced`: an open item no read here has placed yet
+- `unplaced`: an open item no read here has placed yet. It has its `total` and its `refs`, as `open_work` has, and the
+  text's closing line names each by its number (#4040)
 
 A closed issue counts beside the open ones only while something is owed on it: a question that still waits on the
 maintainer, or a closing that triage has to check.
@@ -186,6 +187,18 @@ Where a gate of the repo keeps records on this host, `status` answers from them 
 `unread` names each part no read here covers; `complete` is false while there is one. `--fresh` reads everything
 from GitHub and keeps it for the next run. It writes nothing on GitHub (spec 008).
 
+An item's state has one source, the one `shipmill items show N` answers from (#4040). `status` takes each open item's
+state and holder from the same derivation (`domain.items.walk.derive` and `domain.items.walk.chain`, as
+`src/shipmill/ops/item_answer.py` calls them) over the same cached facts, which shipmill's own writes keep current
+(D-217), and places the item by them: its group and, in `waits_on_you`, its `step` (the maintainer's action, not the
+hand-off `step` of spec 017 that `items show` prints on its root) follow the state and the holder. The gate's last
+walk, its sweep and its triage readings place an item only where the item cache keeps no facts of it, or older ones
+than theirs, and `status` reads no missing row from GitHub where `items show` would (S-158-14), so what a session did while it runs shows before the next walk. What only the
+gate knows still comes from its records: a hand (`handed.json`), its retry, and the session that runs. A hand given
+for an earlier state of the item gives no retry for its present one: an item whose state changed since its hand has
+the retry its present state gives. None of it adds a call to GitHub: the item cache is read as it is (D-211). A plain
+run takes seconds and goes on doing so; the build measures it over every open item, before and after.
+
 The App check runs before the reads: when it passes, the watch and triage read with `--bot-login <slug>[bot]`, as
 the gate does, so a needs-decision question the App's bot asked counts as a question and the maintainer's reply
 as its answer. The answer still counts every item, an outsider's included (spec 008). Without a passing check, or
@@ -280,6 +293,7 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
   (its job, pauses, backoff) is read on every run
   - Amended by #3967: the age is `oldest_fact_at`, a part with no record is named in `unread`, and an open item no kept read places counts in `unplaced`
   - Amended by #4037 (the maintainer's answers of 2027-01-02, option 1 on #4037 and option 2 on #4044): the text gives what this answer doesn't know in one line at its end, under one name, with one command that reads it (`shipmill status <owner/name> --fresh`): the parts in `unread`, the open items counted in `unplaced`, a release state not read, and what `skipped` names (the workflow runs, the open items whose goals no read here kept, the questions with no date). It no longer prints `not read`, `never read here`, `not placed yet` or `releases: unread` elsewhere: the running line, a goal's count (S-009-52) and the `facts` line leave those gaps to that closing line. The JSON is unchanged
+  - Amended by #4040: an open item's state and holder come from the item cache, by the derivation `items show` uses (S-009-66); the gate's last walk, its sweep and its triage readings place an item only where the cache keeps no facts of it, or older ones, and the gate's records still give its hands, their retries and the running session. `unplaced` names its items (S-009-68)
 - S-009-29: the verdict and its reasons over kept facts are the live read's over the same facts
 - S-009-30: `shipmill status --fresh` makes the full live read and keeps it for the next run. With no gate on
   this host, or nothing kept yet, `status` reads live too, and the `facts` line says why
@@ -372,6 +386,17 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
   that waits for a change, and only then. All are null for work never handed out
 - S-009-65: `last_landed` has in `recorded_at` when the gate wrote the record it comes from, and the text says it; a
   record without a time gives null
+- S-009-66: with a walk kept from before a session's writes and an item cache those writes updated, `status --json` and
+  `shipmill items show N` give the same state and holder for an issue triaged since, an issue whose pull request
+  opened since, that pull request, and a question answered since, and `status` places each in the group, and in
+  `waits_on_you` the `step`, that this state and holder give; the walk places an item only where the item cache keeps
+  no facts of it, or older ones
+- S-009-67: an item whose state changed since the gate handed it has no `retry_on`, `retry_at` or `retry_when` from that
+  hand: none of those four items is in `next` with the retry of its earlier state's hand
+- S-009-68: `unplaced` is an object with `total` and `refs`, the numbers of the open items no read here places, and the
+  text's closing line names each of them; the schema describes both fields
+- S-009-69: a plain `status` makes no more GitHub calls than before #4040; the build's pull request gives the time of a
+  plain run over every open item of this repository before and after it
 
 ## Out of scope
 
@@ -416,6 +441,7 @@ one by one in `shipmill factory`, an item's own state in `shipmill items show N`
 - shipmill/shipmill#4015: S-009-52, S-009-53, S-009-54, S-009-55
 - shipmill/shipmill#4016: S-009-56, S-009-57, S-009-58, S-009-59, S-009-60, S-009-61
 - shipmill/shipmill#4028: S-009-62, S-009-63, S-009-64, S-009-65
+- shipmill/shipmill#4040: S-009-66, S-009-67, S-009-68, S-009-69
 - shipmill/shipmill#3967: S-009-37, S-009-38, S-009-39, S-009-40, S-009-41, S-009-42, S-009-43, S-009-44, S-009-45
 
 ## Verification
